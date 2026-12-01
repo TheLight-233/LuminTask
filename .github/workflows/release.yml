@@ -85,6 +85,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           artifact-ids: ${{ needs.candidate.outputs.artifact-id }}
+          merge-multiple: true
           path: candidate
       - name: Install native toolchain
         if: runner.os == 'Linux'
@@ -128,6 +129,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           artifact-ids: ${{ needs.candidate.outputs.artifact-id }}
+          merge-multiple: true
           path: candidate
       - name: Verify and attest validated release files
         working-directory: candidate/packages
@@ -148,6 +150,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           artifact-ids: ${{ needs.candidate.outputs.artifact-id }}
+          merge-multiple: true
           path: candidate
       - uses: actions/setup-dotnet@v4
         with:
@@ -180,6 +183,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           artifact-ids: ${{ needs.candidate.outputs.artifact-id }}
+          merge-multiple: true
           path: candidate
       - name: Attach the validated release files
         shell: bash
