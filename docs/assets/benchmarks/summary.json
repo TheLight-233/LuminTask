@@ -1,0 +1,661 @@
+{
+  "coreclr": {
+    "report": "artifacts/next-optim/linked-wasm-selected/final/bdn/results/BusinessBenchmark-report-github.md",
+    "sha256": "cabaead0a43b28f3c598c416a4884c8045e9e208822cd6efe406ead40261082b",
+    "environment": [
+      "BenchmarkDotNet v0.16.0-preview.2, Windows 11 (10.0.26200.9974/25H2/2025Update/HudsonValley2)",
+      "13th Gen Intel Core i7-13650HX 2.80GHz, 1 CPU, 20 logical and 14 physical cores",
+      "Memory: 39.63 GB Total, 20.19 GB Available",
+      ".NET SDK 11.0.100",
+      "  [Host]     : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v3",
+      "  Job-UFUHKE : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v3",
+      "Affinity=00000000000000010000  IterationCount=8  IterationTime=100ms  ",
+      "LaunchCount=2  WarmupCount=6  "
+    ],
+    "rows": [
+      {
+        "library": "RuntimeAsync",
+        "scenario": "Order",
+        "width": 1,
+        "mean_ns": 242.6,
+        "allocated_bytes": 576,
+        "bdn_ratio": 1.0
+      },
+      {
+        "library": "LuminTask",
+        "scenario": "Order",
+        "width": 1,
+        "mean_ns": 264.0,
+        "allocated_bytes": 0,
+        "bdn_ratio": 1.1
+      },
+      {
+        "library": "UniTask",
+        "scenario": "Order",
+        "width": 1,
+        "mean_ns": 266.8,
+        "allocated_bytes": 208,
+        "bdn_ratio": 1.12
+      },
+      {
+        "library": "RuntimeAsync",
+        "scenario": "Mixed",
+        "width": 1,
+        "mean_ns": 209.2,
+        "allocated_bytes": 496,
+        "bdn_ratio": 1.0
+      },
+      {
+        "library": "LuminTask",
+        "scenario": "Mixed",
+        "width": 1,
+        "mean_ns": 145.4,
+        "allocated_bytes": 0,
+        "bdn_ratio": 0.7
+      },
+      {
+        "library": "UniTask",
+        "scenario": "Mixed",
+        "width": 1,
+        "mean_ns": 208.9,
+        "allocated_bytes": 312,
+        "bdn_ratio": 1.0
+      },
+      {
+        "library": "RuntimeAsync",
+        "scenario": "FanOut",
+        "width": 1,
+        "mean_ns": 277.4,
+        "allocated_bytes": 904,
+        "bdn_ratio": 1.0
+      },
+      {
+        "library": "LuminTask",
+        "scenario": "FanOut",
+        "width": 1,
+        "mean_ns": 194.0,
+        "allocated_bytes": 0,
+        "bdn_ratio": 0.7
+      },
+      {
+        "library": "UniTask",
+        "scenario": "FanOut",
+        "width": 1,
+        "mean_ns": 228.8,
+        "allocated_bytes": 208,
+        "bdn_ratio": 0.83
+      },
+      {
+        "library": "RuntimeAsync",
+        "scenario": "Order",
+        "width": 32,
+        "mean_ns": 6858.0,
+        "allocated_bytes": 20664,
+        "bdn_ratio": 1.0
+      },
+      {
+        "library": "LuminTask",
+        "scenario": "Order",
+        "width": 32,
+        "mean_ns": 8554.6,
+        "allocated_bytes": 0,
+        "bdn_ratio": 1.25
+      },
+      {
+        "library": "UniTask",
+        "scenario": "Order",
+        "width": 32,
+        "mean_ns": 8713.6,
+        "allocated_bytes": 6656,
+        "bdn_ratio": 1.27
+      },
+      {
+        "library": "RuntimeAsync",
+        "scenario": "Mixed",
+        "width": 32,
+        "mean_ns": 2243.3,
+        "allocated_bytes": 6200,
+        "bdn_ratio": 1.0
+      },
+      {
+        "library": "LuminTask",
+        "scenario": "Mixed",
+        "width": 32,
+        "mean_ns": 1295.9,
+        "allocated_bytes": 0,
+        "bdn_ratio": 0.58
+      },
+      {
+        "library": "UniTask",
+        "scenario": "Mixed",
+        "width": 32,
+        "mean_ns": 1773.7,
+        "allocated_bytes": 2496,
+        "bdn_ratio": 0.79
+      },
+      {
+        "library": "RuntimeAsync",
+        "scenario": "FanOut",
+        "width": 32,
+        "mean_ns": 9230.7,
+        "allocated_bytes": 31160,
+        "bdn_ratio": 1.0
+      },
+      {
+        "library": "LuminTask",
+        "scenario": "FanOut",
+        "width": 32,
+        "mean_ns": 6262.1,
+        "allocated_bytes": 0,
+        "bdn_ratio": 0.68
+      },
+      {
+        "library": "UniTask",
+        "scenario": "FanOut",
+        "width": 32,
+        "mean_ns": 7350.1,
+        "allocated_bytes": 6656,
+        "bdn_ratio": 0.8
+      }
+    ]
+  },
+  "unity_game": {
+    "report": "artifacts/next-optim/linked-wasm-selected/final/win/Game-Win64-run-20261121-084959-485/medians.csv",
+    "sha256": "1d748d11a1e818f04f8da9c14e609dd2586280cd4d6d95215d400f9e7cae8e15",
+    "environment": "Unity 6000.0.43f1 · Win64 IL2CPP · uncapped headless Player",
+    "rows": [
+      {
+        "library": "LuminTask",
+        "scenario": "GameBusiness",
+        "width": 1,
+        "samples": 10,
+        "median_ns_per_batch": 2108233.33,
+        "median_active_ns_per_wave": 875497.92,
+        "median_frames_per_wave": 298.88,
+        "median_update_ns_per_wave": 304597.92,
+        "median_post_late_update_ns_per_wave": 539941.67,
+        "median_start_consume_ns_per_wave": 27402.08
+      },
+      {
+        "library": "LuminTask",
+        "scenario": "GameBusiness",
+        "width": 32,
+        "samples": 10,
+        "median_ns_per_batch": 4311641.67,
+        "median_active_ns_per_wave": 2408420.83,
+        "median_frames_per_wave": 436.21,
+        "median_update_ns_per_wave": 1309931.25,
+        "median_post_late_update_ns_per_wave": 941812.5,
+        "median_start_consume_ns_per_wave": 148639.58
+      },
+      {
+        "library": "Task",
+        "scenario": "GameBusiness",
+        "width": 1,
+        "samples": 10,
+        "median_ns_per_batch": 2340741.67,
+        "median_active_ns_per_wave": 911418.75,
+        "median_frames_per_wave": 391.98,
+        "median_update_ns_per_wave": 184525.0,
+        "median_post_late_update_ns_per_wave": 671695.83,
+        "median_start_consume_ns_per_wave": 45568.75
+      },
+      {
+        "library": "Task",
+        "scenario": "GameBusiness",
+        "width": 32,
+        "samples": 10,
+        "median_ns_per_batch": 4517800.0,
+        "median_active_ns_per_wave": 2223241.67,
+        "median_frames_per_wave": 560.1,
+        "median_update_ns_per_wave": 781716.67,
+        "median_post_late_update_ns_per_wave": 1164145.83,
+        "median_start_consume_ns_per_wave": 273258.33
+      },
+      {
+        "library": "UniTask",
+        "scenario": "GameBusiness",
+        "width": 1,
+        "samples": 10,
+        "median_ns_per_batch": 2146437.5,
+        "median_active_ns_per_wave": 776137.5,
+        "median_frames_per_wave": 177.42,
+        "median_update_ns_per_wave": 267535.42,
+        "median_post_late_update_ns_per_wave": 470008.33,
+        "median_start_consume_ns_per_wave": 31637.5
+      },
+      {
+        "library": "UniTask",
+        "scenario": "GameBusiness",
+        "width": 32,
+        "samples": 10,
+        "median_ns_per_batch": 4304866.67,
+        "median_active_ns_per_wave": 1912741.67,
+        "median_frames_per_wave": 300.48,
+        "median_update_ns_per_wave": 902045.83,
+        "median_post_late_update_ns_per_wave": 917516.67,
+        "median_start_consume_ns_per_wave": 97062.5
+      }
+    ]
+  },
+  "unity_residency": {
+    "report": "artifacts/next-optim/linked-wasm-selected/final/win/Game-Win64-residency-20261121-085147-844/residency-summary.csv",
+    "sha256": "b4096ae0f5d9c5a89e34d5c840e3ab378d3307a20930e4aecc634184a5d736c7",
+    "environment": "Unity 6000.0.43f1 · Win64 IL2CPP · default GC",
+    "rows": [
+      {
+        "library": "LuminTask",
+        "scenario": "GameBusiness",
+        "width": 1,
+        "player_runs": 2,
+        "steady_windows": 10,
+        "steady_collections": 10,
+        "baseline_median_managed_used_bytes": 690176,
+        "steady_median_managed_used_bytes": 950272,
+        "observed_peak_managed_used_bytes": 987136,
+        "baseline_median_managed_reserved_bytes": 786432,
+        "steady_median_managed_reserved_bytes": 1052672,
+        "observed_peak_managed_reserved_bytes": 1052672,
+        "baseline_median_unity_reserved_bytes": 135077888,
+        "steady_median_unity_reserved_bytes": 137175040,
+        "observed_peak_unity_reserved_bytes": 137175040,
+        "baseline_median_working_set_bytes": 74696704,
+        "steady_median_working_set_bytes": 85522432,
+        "observed_peak_working_set_bytes": 85798912,
+        "baseline_median_private_bytes": 156381184,
+        "steady_median_private_bytes": 158869504,
+        "observed_peak_private_bytes": 158920704,
+        "steady_managed_checkpoint_samples": 1370,
+        "steady_mean_managed_checkpoint_bytes": 930797,
+        "steady_managed_after_gc_samples": 10,
+        "steady_mean_managed_after_gc_bytes": 911770
+      },
+      {
+        "library": "LuminTask",
+        "scenario": "GameBusiness",
+        "width": 32,
+        "player_runs": 2,
+        "steady_windows": 10,
+        "steady_collections": 138,
+        "baseline_median_managed_used_bytes": 696320,
+        "steady_median_managed_used_bytes": 1132544,
+        "observed_peak_managed_used_bytes": 1392640,
+        "baseline_median_managed_reserved_bytes": 786432,
+        "steady_median_managed_reserved_bytes": 1398784,
+        "observed_peak_managed_reserved_bytes": 1466368,
+        "baseline_median_unity_reserved_bytes": 135077888,
+        "steady_median_unity_reserved_bytes": 137175040,
+        "observed_peak_unity_reserved_bytes": 137175040,
+        "baseline_median_working_set_bytes": 74694656,
+        "steady_median_working_set_bytes": 89020416,
+        "observed_peak_working_set_bytes": 89636864,
+        "baseline_median_private_bytes": 156368896,
+        "steady_median_private_bytes": 159416320,
+        "observed_peak_private_bytes": 159518720,
+        "steady_managed_checkpoint_samples": 1370,
+        "steady_mean_managed_checkpoint_bytes": 1193317,
+        "steady_managed_after_gc_samples": 138,
+        "steady_mean_managed_after_gc_bytes": 1175166
+      },
+      {
+        "library": "Task",
+        "scenario": "GameBusiness",
+        "width": 1,
+        "player_runs": 2,
+        "steady_windows": 10,
+        "steady_collections": 89,
+        "baseline_median_managed_used_bytes": 667648,
+        "steady_median_managed_used_bytes": 942080,
+        "observed_peak_managed_used_bytes": 1175552,
+        "baseline_median_managed_reserved_bytes": 786432,
+        "steady_median_managed_reserved_bytes": 1150976,
+        "observed_peak_managed_reserved_bytes": 1417216,
+        "baseline_median_unity_reserved_bytes": 135077888,
+        "steady_median_unity_reserved_bytes": 137175040,
+        "observed_peak_unity_reserved_bytes": 137175040,
+        "baseline_median_working_set_bytes": 74778624,
+        "steady_median_working_set_bytes": 86196224,
+        "observed_peak_working_set_bytes": 86478848,
+        "baseline_median_private_bytes": 156395520,
+        "steady_median_private_bytes": 159387648,
+        "observed_peak_private_bytes": 159715328,
+        "steady_managed_checkpoint_samples": 1370,
+        "steady_mean_managed_checkpoint_bytes": 965415,
+        "steady_managed_after_gc_samples": 89,
+        "steady_mean_managed_after_gc_bytes": 955565
+      },
+      {
+        "library": "Task",
+        "scenario": "GameBusiness",
+        "width": 32,
+        "player_runs": 2,
+        "steady_windows": 10,
+        "steady_collections": 915,
+        "baseline_median_managed_used_bytes": 679936,
+        "steady_median_managed_used_bytes": 1124352,
+        "observed_peak_managed_used_bytes": 1445888,
+        "baseline_median_managed_reserved_bytes": 786432,
+        "steady_median_managed_reserved_bytes": 1490944,
+        "observed_peak_managed_reserved_bytes": 1974272,
+        "baseline_median_unity_reserved_bytes": 135077888,
+        "steady_median_unity_reserved_bytes": 137175040,
+        "observed_peak_unity_reserved_bytes": 137175040,
+        "baseline_median_working_set_bytes": 74823680,
+        "steady_median_working_set_bytes": 91463680,
+        "observed_peak_working_set_bytes": 92585984,
+        "baseline_median_private_bytes": 156659712,
+        "steady_median_private_bytes": 161400832,
+        "observed_peak_private_bytes": 162213888,
+        "steady_managed_checkpoint_samples": 1370,
+        "steady_mean_managed_checkpoint_bytes": 1166445,
+        "steady_managed_after_gc_samples": 901,
+        "steady_mean_managed_after_gc_bytes": 1143057
+      },
+      {
+        "library": "UniTask",
+        "scenario": "GameBusiness",
+        "width": 1,
+        "player_runs": 2,
+        "steady_windows": 10,
+        "steady_collections": 8,
+        "baseline_median_managed_used_bytes": 720896,
+        "steady_median_managed_used_bytes": 1116160,
+        "observed_peak_managed_used_bytes": 1142784,
+        "baseline_median_managed_reserved_bytes": 786432,
+        "steady_median_managed_reserved_bytes": 1404928,
+        "observed_peak_managed_reserved_bytes": 1404928,
+        "baseline_median_unity_reserved_bytes": 135077888,
+        "steady_median_unity_reserved_bytes": 137175040,
+        "observed_peak_unity_reserved_bytes": 137175040,
+        "baseline_median_working_set_bytes": 75468800,
+        "steady_median_working_set_bytes": 88641536,
+        "observed_peak_working_set_bytes": 88784896,
+        "baseline_median_private_bytes": 156475392,
+        "steady_median_private_bytes": 160378880,
+        "observed_peak_private_bytes": 160399360,
+        "steady_managed_checkpoint_samples": 1370,
+        "steady_mean_managed_checkpoint_bytes": 1066640,
+        "steady_managed_after_gc_samples": 8,
+        "steady_mean_managed_after_gc_bytes": 1037824
+      },
+      {
+        "library": "UniTask",
+        "scenario": "GameBusiness",
+        "width": 32,
+        "player_runs": 2,
+        "steady_windows": 10,
+        "steady_collections": 32,
+        "baseline_median_managed_used_bytes": 716800,
+        "steady_median_managed_used_bytes": 1196032,
+        "observed_peak_managed_used_bytes": 1306624,
+        "baseline_median_managed_reserved_bytes": 786432,
+        "steady_median_managed_reserved_bytes": 1404928,
+        "observed_peak_managed_reserved_bytes": 1404928,
+        "baseline_median_unity_reserved_bytes": 135077888,
+        "steady_median_unity_reserved_bytes": 137175040,
+        "observed_peak_unity_reserved_bytes": 137175040,
+        "baseline_median_working_set_bytes": 75429888,
+        "steady_median_working_set_bytes": 91813888,
+        "observed_peak_working_set_bytes": 92397568,
+        "baseline_median_private_bytes": 156581888,
+        "steady_median_private_bytes": 160483328,
+        "observed_peak_private_bytes": 160493568,
+        "steady_managed_checkpoint_samples": 1370,
+        "steady_mean_managed_checkpoint_bytes": 1174380,
+        "steady_managed_after_gc_samples": 32,
+        "steady_mean_managed_after_gc_bytes": 1096576
+      }
+    ]
+  },
+  "unity_size": {
+    "sources": [
+      {
+        "report": "artifacts/next-optim/linked-wasm-selected/final/web/WebGL-size.csv",
+        "sha256": "28b393b24aaabc40f4ed7f0847fbc002d782c9278c3330737afbe0260520742a"
+      }
+    ],
+    "environment": "Unity 2022.3.48f1c1 WebGL · IL2CPP Release, High stripping, OptimizeSize · gzip delivery",
+    "rows": [
+      {
+        "library": "Task",
+        "target": "WebGL",
+        "metadata_bytes": 1060736,
+        "code_section_bytes": 9068445,
+        "il2cpp_section_bytes": null,
+        "native_or_wasm_bytes": 10100308,
+        "compressed_wasm_bytes": 3291813,
+        "shipped_bytes": 4027864
+      },
+      {
+        "library": "LuminTask",
+        "target": "WebGL",
+        "metadata_bytes": 1114044,
+        "code_section_bytes": 9210392,
+        "il2cpp_section_bytes": null,
+        "native_or_wasm_bytes": 10257439,
+        "compressed_wasm_bytes": 3346473,
+        "shipped_bytes": 4100195
+      },
+      {
+        "library": "UniTask",
+        "target": "WebGL",
+        "metadata_bytes": 1158856,
+        "code_section_bytes": 9313853,
+        "il2cpp_section_bytes": null,
+        "native_or_wasm_bytes": 10394158,
+        "compressed_wasm_bytes": 3358534,
+        "shipped_bytes": 4123179
+      }
+    ]
+  },
+  "unity_async_code": {
+    "report": "artifacts/next-optim/linked-wasm-selected/final/WebGL-async-code.csv",
+    "sha256": "1e04c97c01483a20472cf109c1aabbf5cd052d80667580d9c6cb5b32b87e2848",
+    "rows": [
+      {
+        "library": "Task",
+        "async_state_machine_definitions": 69,
+        "async_method_definitions": 207,
+        "async_methods_with_wasm": 207,
+        "campaign_generated_wasm_functions": 333,
+        "campaign_generated_wasm_bytes": 286191,
+        "library_registered_wasm_functions": null,
+        "library_registered_wasm_bytes": null,
+        "unity_adapter_registered_wasm_functions": null,
+        "unity_adapter_registered_wasm_bytes": null,
+        "runtime_registered_wasm_functions": null,
+        "runtime_registered_wasm_bytes": null,
+        "async_wasm_union_functions": null,
+        "async_wasm_union_bytes": null
+      },
+      {
+        "library": "LuminTask",
+        "async_state_machine_definitions": 69,
+        "async_method_definitions": 207,
+        "async_methods_with_wasm": 207,
+        "campaign_generated_wasm_functions": 266,
+        "campaign_generated_wasm_bytes": 296537,
+        "library_registered_wasm_functions": 255,
+        "library_registered_wasm_bytes": 62746,
+        "unity_adapter_registered_wasm_functions": 7,
+        "unity_adapter_registered_wasm_bytes": 4194,
+        "runtime_registered_wasm_functions": 262,
+        "runtime_registered_wasm_bytes": 66940,
+        "async_wasm_union_functions": 527,
+        "async_wasm_union_bytes": 363474
+      },
+      {
+        "library": "UniTask",
+        "async_state_machine_definitions": 69,
+        "async_method_definitions": 207,
+        "async_methods_with_wasm": 207,
+        "campaign_generated_wasm_functions": 266,
+        "campaign_generated_wasm_bytes": 329575,
+        "library_registered_wasm_functions": 720,
+        "library_registered_wasm_bytes": 137724,
+        "unity_adapter_registered_wasm_functions": null,
+        "unity_adapter_registered_wasm_bytes": null,
+        "runtime_registered_wasm_functions": 720,
+        "runtime_registered_wasm_bytes": 137724,
+        "async_wasm_union_functions": 985,
+        "async_wasm_union_bytes": 467296
+      },
+      {
+        "library": "LuminTask 1.0.7",
+        "async_state_machine_definitions": 69,
+        "async_method_definitions": 207,
+        "async_methods_with_wasm": 207,
+        "campaign_generated_wasm_functions": 268,
+        "campaign_generated_wasm_bytes": 306401,
+        "library_registered_wasm_functions": 241,
+        "library_registered_wasm_bytes": 58466,
+        "unity_adapter_registered_wasm_functions": 18,
+        "unity_adapter_registered_wasm_bytes": 8103,
+        "runtime_registered_wasm_functions": 259,
+        "runtime_registered_wasm_bytes": 66569,
+        "async_wasm_union_functions": 527,
+        "async_wasm_union_bytes": 372970
+      }
+    ]
+  },
+  "unity_cached_objects": {
+    "report": "artifacts/next-optim/linked-wasm-selected/final/win/Game-Win64-residency-20261121-085147-844/cached-object-bounds.csv",
+    "sha256": "1cf76a0583e69fa5fa2c82cb7d22f3d94cd6d1258391eb180448f070ac1c3e1a",
+    "rows": [
+      {
+        "width": 1,
+        "lumin_idle_objects_upper_bytes": 48924,
+        "lumin_idle_budget_charge_bytes": 37284,
+        "unitask_idle_objects_run_a_bytes": 88008,
+        "unitask_idle_objects_run_b_bytes": 88008
+      },
+      {
+        "width": 32,
+        "lumin_idle_objects_upper_bytes": 77872,
+        "lumin_idle_budget_charge_bytes": 59352,
+        "unitask_idle_objects_run_a_bytes": 157120,
+        "unitask_idle_objects_run_b_bytes": 157120
+      }
+    ]
+  },
+  "unity_owned_memory": {
+    "sources": [
+      {
+        "report": "artifacts/game-owned-memory/LuminTask-1.0.7-1/summary.csv",
+        "sha256": "efa5dbe385878643eb800080a21f272d37de5d606ce069a54290885db69b9d3b"
+      },
+      {
+        "report": "artifacts/game-owned-memory/repeat-LuminTask-1.0.7-1/summary.csv",
+        "sha256": "efa5dbe385878643eb800080a21f272d37de5d606ce069a54290885db69b9d3b"
+      },
+      {
+        "report": "artifacts/game-owned-memory/LuminTask-1/summary.csv",
+        "sha256": "ace1ee297a7562a55a11b0ad3f6c5431f4f3916119504c0c909f0ec77fe59305"
+      },
+      {
+        "report": "artifacts/game-owned-memory/repeat-LuminTask-1/summary.csv",
+        "sha256": "ace1ee297a7562a55a11b0ad3f6c5431f4f3916119504c0c909f0ec77fe59305"
+      },
+      {
+        "report": "artifacts/game-owned-memory/UniTask-1/summary.csv",
+        "sha256": "976b9270e70f939761188c5cedfc153729ee66b8d187a36b28f1fba6f4f7fec7"
+      },
+      {
+        "report": "artifacts/game-owned-memory/repeat-UniTask-1/summary.csv",
+        "sha256": "976b9270e70f939761188c5cedfc153729ee66b8d187a36b28f1fba6f4f7fec7"
+      },
+      {
+        "report": "artifacts/game-owned-memory/LuminTask-1.0.7-32/summary.csv",
+        "sha256": "477a98592d1568ab61604a667061fc98b63cfe2b0d7d013dd18e0eb40675f9a4"
+      },
+      {
+        "report": "artifacts/game-owned-memory/repeat-LuminTask-1.0.7-32/summary.csv",
+        "sha256": "477a98592d1568ab61604a667061fc98b63cfe2b0d7d013dd18e0eb40675f9a4"
+      },
+      {
+        "report": "artifacts/game-owned-memory/LuminTask-32/summary.csv",
+        "sha256": "6b9d18a7f95fe3fe5683b801ded5f7f83ec9aafbbe87b30745f9b4afa3410cfa"
+      },
+      {
+        "report": "artifacts/game-owned-memory/repeat-LuminTask-32/summary.csv",
+        "sha256": "6b9d18a7f95fe3fe5683b801ded5f7f83ec9aafbbe87b30745f9b4afa3410cfa"
+      },
+      {
+        "report": "artifacts/game-owned-memory/UniTask-32/summary.csv",
+        "sha256": "d3d40918c7464fcf2686315f2f20c0231e42fd9eb9904493bf80e131f72547de"
+      },
+      {
+        "report": "artifacts/game-owned-memory/repeat-UniTask-32/summary.csv",
+        "sha256": "d3d40918c7464fcf2686315f2f20c0231e42fd9eb9904493bf80e131f72547de"
+      }
+    ],
+    "rows": [
+      {
+        "width": 1,
+        "library": "LuminTask-1.0.7",
+        "instance_bytes": {
+          "idle pools and delegates": 42056,
+          "pool index": 0,
+          "slot store": 17512,
+          "scheduler": 7176,
+          "total": 66744
+        }
+      },
+      {
+        "width": 1,
+        "library": "LuminTask",
+        "instance_bytes": {
+          "idle pools and delegates": 44432,
+          "pool index": 6176,
+          "slot store": 3312,
+          "scheduler": 4048,
+          "total": 57968
+        }
+      },
+      {
+        "width": 1,
+        "library": "UniTask",
+        "instance_bytes": {
+          "idle pools and delegates": 88008,
+          "pool index": 23964,
+          "slot store": 0,
+          "scheduler": 23368,
+          "total": 135340
+        }
+      },
+      {
+        "width": 32,
+        "library": "LuminTask-1.0.7",
+        "instance_bytes": {
+          "idle pools and delegates": 62576,
+          "pool index": 0,
+          "slot store": 25576,
+          "scheduler": 10376,
+          "total": 98528
+        }
+      },
+      {
+        "width": 32,
+        "library": "LuminTask",
+        "instance_bytes": {
+          "idle pools and delegates": 66384,
+          "pool index": 6176,
+          "slot store": 11528,
+          "scheduler": 6608,
+          "total": 90696
+        }
+      },
+      {
+        "width": 32,
+        "library": "UniTask",
+        "instance_bytes": {
+          "idle pools and delegates": 157120,
+          "pool index": 23964,
+          "slot store": 0,
+          "scheduler": 23752,
+          "total": 204836
+        }
+      }
+    ]
+  }
+}

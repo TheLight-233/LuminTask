@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <UseRuntimeAsync>false</UseRuntimeAsync>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../LuminTask.BusinessWorkloads/BusinessFlows.cs" Link="BusinessFlows.cs" />
+    <ProjectReference Include="../../LuminTask.BusinessWorkloads/LuminTask.BusinessWorkloads.csproj" />
+  </ItemGroup>
+</Project>

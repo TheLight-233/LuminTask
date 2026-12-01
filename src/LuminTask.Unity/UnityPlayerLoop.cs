@@ -3,6 +3,7 @@
 #endif
 
 using System;
+using Stopwatch = System.Diagnostics.Stopwatch;
 using System.Threading;
 using LuminThread;
 using LuminThread.Interface;
@@ -30,10 +31,13 @@ namespace LuminThread.Unity
     /// </summary>
     internal sealed class UnityMainThreadPlayLoopStrategy : ManagedPlayerLoop
     {
+        private static int s_maintenanceFrames;
+        private static long s_lastMaintenance;
         internal readonly PlayerLoopSystem.UpdateFunction UpdateDelegate;
         internal UnityMainThreadPlayLoopStrategy(PlayerLoopTiming timing)
         {
-            UpdateDelegate = RunCore;
+            if (timing == PlayerLoopTiming.LastPostLateUpdate) UpdateDelegate = RunWithMaintenance;
+            else UpdateDelegate = RunCore;
 #if UNITY_WEBGL && !UNITY_EDITOR
             // Web players progress the default DotNet timing on the main thread.
             if (timing == PlayerLoopTiming.Update)
@@ -44,52 +48,40 @@ namespace LuminThread.Unity
             }
 #endif
         }
+
+        private void RunWithMaintenance()
+        {
+            RunCore();
+            s_maintenanceFrames = (s_maintenanceFrames + 1) & 63;
+            if (s_maintenanceFrames != 0) return;
+            long now = Stopwatch.GetTimestamp();
+            if (now - s_lastMaintenance < 5 * Stopwatch.Frequency) return;
+            s_lastMaintenance = now;
+            ReclaimIdleSlotPages();
+        }
     }
 
     internal static class UnityPlayerLoopInjector
     {
-        private const int UnityTimingCount = (int)PlayerLoopTiming.LastTimeUpdate + 1;
-
-        private readonly struct InjectionPoint
-        {
-            internal readonly PlayerLoopTiming Timing;
-            internal readonly Type LoopType;
-            internal readonly bool IsLast;
-
-            internal InjectionPoint(PlayerLoopTiming timing, Type loopType, bool isLast)
-            {
-                Timing = timing;
-                LoopType = loopType;
-                IsLast = isLast;
-            }
-        }
-
         private sealed class LuminTaskPlayerLoopRunner { }
 
-        private static readonly UnityMainThreadPlayLoopStrategy[] s_strategies =
-            new UnityMainThreadPlayLoopStrategy[UnityTimingCount];
-
-        private static readonly InjectionPoint[] s_injectionPoints =
+        // Unity phases match the first/last pairs in PlayerLoopTiming.
+        private static readonly Type[] s_loopTypes =
         {
-            new InjectionPoint(PlayerLoopTiming.Initialization, typeof(PlayerLoopType.Initialization), false),
-            new InjectionPoint(PlayerLoopTiming.LastInitialization, typeof(PlayerLoopType.Initialization), true),
-            new InjectionPoint(PlayerLoopTiming.EarlyUpdate, typeof(PlayerLoopType.EarlyUpdate), false),
-            new InjectionPoint(PlayerLoopTiming.LastEarlyUpdate, typeof(PlayerLoopType.EarlyUpdate), true),
-            new InjectionPoint(PlayerLoopTiming.FixedUpdate, typeof(PlayerLoopType.FixedUpdate), false),
-            new InjectionPoint(PlayerLoopTiming.LastFixedUpdate, typeof(PlayerLoopType.FixedUpdate), true),
-            new InjectionPoint(PlayerLoopTiming.PreUpdate, typeof(PlayerLoopType.PreUpdate), false),
-            new InjectionPoint(PlayerLoopTiming.LastPreUpdate, typeof(PlayerLoopType.PreUpdate), true),
-            new InjectionPoint(PlayerLoopTiming.Update, typeof(PlayerLoopType.Update), false),
-            new InjectionPoint(PlayerLoopTiming.LastUpdate, typeof(PlayerLoopType.Update), true),
-            new InjectionPoint(PlayerLoopTiming.PreLateUpdate, typeof(PlayerLoopType.PreLateUpdate), false),
-            new InjectionPoint(PlayerLoopTiming.LastPreLateUpdate, typeof(PlayerLoopType.PreLateUpdate), true),
-            new InjectionPoint(PlayerLoopTiming.PostLateUpdate, typeof(PlayerLoopType.PostLateUpdate), false),
-            new InjectionPoint(PlayerLoopTiming.LastPostLateUpdate, typeof(PlayerLoopType.PostLateUpdate), true),
+            typeof(PlayerLoopType.Initialization),
+            typeof(PlayerLoopType.EarlyUpdate),
+            typeof(PlayerLoopType.FixedUpdate),
+            typeof(PlayerLoopType.PreUpdate),
+            typeof(PlayerLoopType.Update),
+            typeof(PlayerLoopType.PreLateUpdate),
+            typeof(PlayerLoopType.PostLateUpdate),
 #if UNITY_2020_2_OR_NEWER
-            new InjectionPoint(PlayerLoopTiming.TimeUpdate, typeof(PlayerLoopType.TimeUpdate), false),
-            new InjectionPoint(PlayerLoopTiming.LastTimeUpdate, typeof(PlayerLoopType.TimeUpdate), true),
+            typeof(PlayerLoopType.TimeUpdate),
 #endif
         };
+
+        private static readonly UnityMainThreadPlayLoopStrategy[] s_strategies =
+            new UnityMainThreadPlayLoopStrategy[s_loopTypes.Length * 2];
 
         private static int s_initialized;
 #if UNITY_EDITOR
@@ -116,11 +108,11 @@ namespace LuminThread.Unity
             {
                 if (SynchronizationContext.Current != null)
                     PlayerLoopHelper.RegisterMainThread(SynchronizationContext.Current);
-                for (var i = 0; i < s_injectionPoints.Length; i++)
+                for (var i = 0; i < s_strategies.Length; i++)
                 {
-                    var timing = s_injectionPoints[i].Timing;
+                    var timing = (PlayerLoopTiming)i;
                     var strategy = new UnityMainThreadPlayLoopStrategy(timing);
-                    s_strategies[(int)timing] = strategy;
+                    s_strategies[i] = strategy;
                     PlayerLoopHelper.SetStrategy(timing, strategy);
                 }
 
@@ -153,23 +145,10 @@ namespace LuminThread.Unity
             for (var systemIndex = 0; systemIndex < systems.Length; systemIndex++)
             {
                 var system = systems[systemIndex];
-                UnityMainThreadPlayLoopStrategy first = null;
-                UnityMainThreadPlayLoopStrategy last = null;
-
-                for (var pointIndex = 0; pointIndex < s_injectionPoints.Length; pointIndex++)
-                {
-                    var point = s_injectionPoints[pointIndex];
-                    if (point.LoopType != system.type)
-                        continue;
-
-                    var strategy = s_strategies[(int)point.Timing];
-                    if (point.IsLast)
-                        last = strategy;
-                    else
-                        first = strategy;
-                }
-
-                if (first == null && last == null)
+                var phase = 0;
+                while (phase < s_loopTypes.Length && s_loopTypes[phase] != system.type)
+                    phase++;
+                if (phase == s_loopTypes.Length)
                     continue;
 
                 var oldSystems = system.subSystemList;
@@ -183,12 +162,10 @@ namespace LuminThread.Unity
                     }
                 }
 
-                var newSystems = new PlayerLoopSystem[
-                    retainedCount + (first == null ? 0 : 1) + (last == null ? 0 : 1)];
-
-                var writeIndex = 0;
-                if (first != null)
-                    newSystems[writeIndex++] = CreateRunner(first);
+                var newSystems = new PlayerLoopSystem[retainedCount + 2];
+                var firstTiming = phase * 2;
+                newSystems[0] = CreateRunner(s_strategies[firstTiming]);
+                var writeIndex = 1;
 
                 if (oldSystems != null)
                 {
@@ -199,8 +176,7 @@ namespace LuminThread.Unity
                     }
                 }
 
-                if (last != null)
-                    newSystems[writeIndex] = CreateRunner(last);
+                newSystems[writeIndex] = CreateRunner(s_strategies[firstTiming + 1]);
 
                 system.subSystemList = newSystems;
                 systems[systemIndex] = system;

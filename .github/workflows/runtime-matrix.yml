@@ -1,0 +1,132 @@
+name: Runtime benchmark matrix
+
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'benchmarks/LuminTask.RuntimeMatrix/**'
+      - 'benchmarks/RuntimeMatrix.Mobile/**'
+      - 'benchmarks/*runtime-matrix.ps1'
+      - 'benchmarks/run-device-matrix.ps1'
+      - 'eng/Versions.props'
+      - 'global.json'
+      - '.github/workflows/runtime-matrix.yml'
+  schedule:
+    - cron: '43 2 * * 0'
+  workflow_dispatch:
+    inputs:
+      profile:
+        type: choice
+        options: [Smoke, Soak]
+        default: Smoke
+      mobile:
+        description: Run on provisioned Android and iOS ARM64 devices
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: runtime-matrix-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  desktop:
+    name: ${{ matrix.runner }} / ${{ matrix.architecture }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-latest, architecture: X64 }
+          - { runner: ubuntu-24.04-arm, architecture: Arm64 }
+          - { runner: windows-latest, architecture: X64 }
+          - { runner: windows-11-arm, architecture: Arm64 }
+          - { runner: macos-15, architecture: Arm64 }
+          - { runner: macos-26-intel, architecture: X64 }
+    env:
+      PROFILE: ${{ (github.event_name == 'schedule' || inputs.profile == 'Soak') && 'Soak' || 'Smoke' }}
+      ARCHITECTURE: ${{ matrix.architecture }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Measure warmed windows
+        shell: pwsh
+        run: ./benchmarks/run-runtime-matrix.ps1 -Profile $env:PROFILE -ExpectedArchitecture $env:ARCHITECTURE
+      - name: Summarize
+        shell: pwsh
+        run: ./benchmarks/compare-runtime-matrix.ps1 -Candidate artifacts/runtime-matrix >> $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: runtime-matrix-${{ matrix.runner }}
+          path: |
+            artifacts/runtime-matrix/*.json
+            artifacts/runtime-matrix/*.partial
+            artifacts/runtime-matrix/*.txt
+
+  android-build:
+    if: github.event_name == 'pull_request'
+    name: Build Android ARM64
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build device binaries
+        shell: bash
+        run: |
+          project=benchmarks/RuntimeMatrix.Mobile/Android/LuminTask.RuntimeMatrix.Android.csproj
+          dotnet workload restore "$project"
+          dotnet build "$project" -t:InstallAndroidDependencies "-p:AndroidSdkDirectory=$ANDROID_HOME" "-p:JavaSdkDirectory=$JAVA_HOME" -p:AcceptAndroidSdkLicenses=true
+          dotnet build "$project" -c Release -t:SignAndroidPackage
+
+  mobile:
+    if: github.event_name == 'workflow_dispatch' && inputs.mobile && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    name: ${{ matrix.platform }} ARM64 device
+    runs-on: [self-hosted, "${{ matrix.label }}"]
+    environment: runtime-benchmark-devices
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: Android, label: lumin-bench-android }
+          - { platform: iOS, label: lumin-bench-ios }
+    env:
+      PLATFORM: ${{ matrix.platform }}
+      PROFILE: ${{ inputs.profile }}
+      DEVICE: ${{ matrix.platform == 'Android' && vars.ANDROID_BENCH_DEVICE || vars.IOS_BENCH_DEVICE }}
+      BENCH_HOST: ${{ matrix.platform == 'Android' && vars.ANDROID_BENCH_HOST || vars.IOS_BENCH_HOST }}
+      DEVICE_WORKERS: ${{ matrix.platform == 'Android' && vars.ANDROID_BENCH_WORKERS || vars.IOS_BENCH_WORKERS }}
+      LUMINTASK_IOS_SIGNING_KEY: ${{ vars.IOS_BENCH_SIGNING_KEY }}
+      LUMINTASK_IOS_PROVISION: ${{ vars.IOS_BENCH_PROVISION }}
+      IOS_BUNDLE_ID: ${{ vars.IOS_BENCH_BUNDLE_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Measure on the attached device
+        shell: pwsh
+        run: |
+          $bundle = if ($env:PLATFORM -eq 'iOS' -and $env:IOS_BUNDLE_ID) { $env:IOS_BUNDLE_ID } else { 'org.luminthread.runtimebench' }
+          ./benchmarks/run-device-matrix.ps1 -Platform $env:PLATFORM -Device $env:DEVICE -HostLabel $env:BENCH_HOST -MaxWorkers $env:DEVICE_WORKERS -Profile $env:PROFILE -BundleId $bundle
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: runtime-matrix-${{ matrix.platform }}
+          path: artifacts/device-matrix/

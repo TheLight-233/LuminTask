@@ -1,4 +1,6 @@
 using System.Runtime.CompilerServices;
+using System.Reflection;
+using System.Runtime.Loader;
 using LuminThread;
 using LuminThread.AsyncEx;
 using LuminThread.Interface;
@@ -11,13 +13,23 @@ internal static class RuntimeV2Tests
     internal static async Task RunAll(TestRunner runner)
     {
         await runner.Run("inline registration retains the executing runner", InlineRegistration);
+        await runner.Run("overlapping callbacks retain the outer registration frame", OverlappingCallbacks);
         await runner.Run("a callback delivered after failed registration cannot resume a recycled machine", FailedRegistration);
         await runner.Run("two consumers and two producers each have exactly one winner", ConcurrentOwnership);
+        await runner.Run("late registration cannot alter a reused slot", LateRegistrationAndReuse);
+        await runner.Run("slot snapshots show leased generations and their consumer status", SlotSnapshots);
         await runner.Run("trim and cache pressure preserve reference-containing values", ManagedResults);
         await runner.Run("the shared cache budgets its index and preserves typed chains", CacheIndex);
+        await runner.Run("the shared cache makes room for reused objects under pressure", CacheUnderPressure);
+        await runner.Run("trimming idle runners releases a collectible assembly context", CollectibleRunners);
         await runner.Run("scheduler trimming releases empty rings and preserves in-flight work", TrimScheduler);
         await runner.Run("player loop defers reentrant work and keeps surviving waits first", FrameOrdering);
+        await runner.Run("player loop preserves active order across reentrant trim and growth", FrameTrimAndGrowth);
+        await runner.Run("reentrant player loop disposal drains queued work before the current item", FrameDispose);
         await runner.Run("frame and predicate waits observe the selected tick and token", GameplayWaits);
+        await runner.Run("realtime delay polling preserves registration and slot generations", RealtimeDelayControl);
+        await runner.Run("concurrent player loop shutdown preserves the running callback state", ConcurrentFrameDispose);
+        await runner.Run("surviving frame work preserves cursor ownership across resize and shutdown", ConcurrentSurvivorFrameDispose);
         await runner.Run("a late WhenAny loser and idle runner release the winner", WinnerCanBeCollected);
         await runner.Run("scheduler rejection releases its unpublished source", RejectedAdmission);
         await runner.Run("shutdown drains an accepted continuation's input", Shutdown);
@@ -39,6 +51,62 @@ internal static class RuntimeV2Tests
     private sealed class Node<T> : ILuminCacheNode
     {
         public ILuminCacheNode? CacheNext { get; set; }
+    }
+
+    private static async LuminTask<int> CollectibleEcho(LuminTask<int> input) => await input;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference RunCollectibleOrder(bool suspend, bool takeRunner = false)
+    {
+        var context = new AssemblyLoadContext(null, isCollectible: true);
+        var assembly = context.LoadFromAssemblyPath(typeof(RuntimeV2Tests).Assembly.Location);
+        var method = assembly.GetType(typeof(RuntimeV2Tests).FullName!)!
+            .GetMethod(nameof(CollectibleEcho), BindingFlags.Static | BindingFlags.NonPublic)!;
+        ulong handle = 0;
+        var input = suspend ? LuminTaskSource.Create<int>(out handle) : LuminTask.FromResult(17);
+        var echo = method.CreateDelegate<Func<LuminTask<int>, LuminTask<int>>>();
+        var output = echo(input);
+        if (suspend) Assert.True(LuminTaskSource.SetResult(handle, 17));
+        Assert.Equal(17, output.GetResult());
+        if (takeRunner)
+        {
+            var machine = method.GetCustomAttribute<AsyncStateMachineAttribute>()!.StateMachineType;
+            var box = typeof(LuminTask).Assembly.GetType("LuminThread.CompilerServices.StateMachineBox`1", true)!;
+            Assert.True(LuminTaskIdleCache.Take(box.MakeGenericType(machine)) != null);
+        }
+        var weak = new WeakReference(context, trackResurrection: true);
+        context.Unload();
+        return weak;
+    }
+
+    private static void CollectibleRunners()
+    {
+        LuminTaskSource.Trim();
+        var synchronous = RunCollectibleOrder(false);
+        var suspended = RunCollectibleOrder(true);
+        var second = RunCollectibleOrder(true);
+        var drained = RunCollectibleOrder(true, takeRunner: true);
+        CollectUntilUnloaded(synchronous);
+        Assert.False(synchronous.IsAlive);
+        CollectUntilUnloaded(drained);
+        Assert.False(drained.IsAlive);
+        Assert.True(suspended.IsAlive);
+        Assert.True(second.IsAlive);
+        LuminTaskSource.Trim();
+        CollectUntilUnloaded(suspended);
+        CollectUntilUnloaded(second);
+        Assert.False(suspended.IsAlive);
+        Assert.False(second.IsAlive);
+    }
+
+    private static void CollectUntilUnloaded(WeakReference context)
+    {
+        for (int i = 0; i < 10 && context.IsAlive; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+        }
     }
 
     private static void TrimScheduler()
@@ -85,6 +153,153 @@ internal static class RuntimeV2Tests
         Assert.Equal("1,2,3,4", string.Join(",", seen));
     }
 
+    private static void FrameTrimAndGrowth()
+    {
+        using var pump = new ManagedPlayerLoop();
+        PlayerLoopHelper.SetStrategy(PlayerLoopTiming.PreUpdate, pump);
+        var seen = new List<int>();
+        bool Record(in LuminTaskState state)
+        {
+            seen.Add((int)state.State!);
+            return false;
+        }
+
+        for (int i = 0; i < 12; i++) pump.AddAction(new LuminTaskState(default, default, i), Record);
+        int firstPolls = 0, secondPolls = 0;
+        pump.AddAction(default, (in LuminTaskState _) =>
+        {
+            seen.Add(12);
+            if (++firstPolls != 1) return false;
+            LuminTaskSource.Trim();
+            for (int i = 14; i < 40; i++) pump.AddAction(new LuminTaskState(default, default, i), Record);
+            return true;
+        });
+        pump.AddAction(default, (in LuminTaskState _) => { seen.Add(13); return ++secondPolls == 1; });
+
+        pump.RunCore();
+        Assert.True(seen.SequenceEqual(Enumerable.Range(0, 14)));
+        seen.Clear();
+        pump.RunCore();
+        Assert.True(seen.SequenceEqual(Enumerable.Range(12, 28)));
+    }
+
+    private static void FrameDispose()
+    {
+        using var pump = new ManagedPlayerLoop();
+        var stopped = new List<int>();
+        LuminTaskState Work(int id) => new(default, default, id, value => stopped.Add((int)value));
+        bool ranDiscardedWork = false;
+        bool Discarded(in LuminTaskState _)
+        {
+            ranDiscardedWork = true;
+            return false;
+        }
+
+        pump.AddAction(Work(1), static (in LuminTaskState _) => true);
+        pump.AddAction(Work(2), (in LuminTaskState work) =>
+        {
+            pump.AddAction(Work(4), Discarded);
+            pump.AddContinuation(() => stopped.Add(5));
+            pump.Dispose();
+            stopped.Add((int)work.State! + 4);
+            return true;
+        });
+        pump.AddAction(Work(3), Discarded);
+        pump.RunCore();
+        pump.RunCore();
+        Assert.False(ranDiscardedWork);
+        Assert.Equal("4,3,1,5,6,2", string.Join(",", stopped));
+        try { pump.AddAction(default, Discarded); Assert.Fail("closed pump accepted work"); }
+        catch (ObjectDisposedException) { }
+    }
+
+    private static async LuminTask ConcurrentFrameDispose()
+    {
+        using var pump = new ManagedPlayerLoop();
+        using var entered = new ManualResetEventSlim();
+        using var resume = new ManualResetEventSlim();
+        var state = new object();
+        object? observed = null;
+        int canceled = 0;
+        bool steppedQueued = false;
+        pump.AddAction(new LuminTaskState(default, default, state, _ => Interlocked.Increment(ref canceled)),
+            (in LuminTaskState work) =>
+            {
+                entered.Set();
+                resume.Wait();
+                observed = work.State;
+                return true;
+            });
+        pump.AddAction(new LuminTaskState(default, default, state, _ => Interlocked.Increment(ref canceled)),
+            (in LuminTaskState _) => { steppedQueued = true; return false; });
+        var running = Task.Run(pump.RunCore);
+        try
+        {
+            Assert.True(entered.Wait(TimeSpan.FromSeconds(5)));
+            pump.Dispose();
+            Assert.Equal(1, Volatile.Read(ref canceled));
+        }
+        finally
+        {
+            resume.Set();
+            await running;
+        }
+        Assert.True(ReferenceEquals(state, observed));
+        Assert.False(steppedQueued);
+        Assert.Equal(2, canceled);
+    }
+
+    private static async LuminTask ConcurrentSurvivorFrameDispose()
+    {
+        using var pump = new ManagedPlayerLoop();
+        using var entered = new ManualResetEventSlim();
+        using var resume = new ManualResetEventSlim();
+        var stopped = new List<int>();
+        bool prime = true, steppedUnowned = false;
+        int observed = 0;
+        LuminTaskState Work(int id) => new(default, default, id, value => stopped.Add((int)value));
+
+        bool Wait(in LuminTaskState _)
+        {
+            steppedUnowned |= !prime;
+            return true;
+        }
+
+        pump.AddAction(Work(1), (in LuminTaskState _) =>
+        {
+            if (!prime) pump.AddAction(Work(9), Wait);
+            return true;
+        });
+        pump.AddAction(Work(2), (in LuminTaskState work) =>
+        {
+            if (prime) return true;
+            entered.Set();
+            resume.Wait();
+            observed = (int)work.State!;
+            return true;
+        });
+        for (int id = 3; id <= 8; id++) pump.AddAction(Work(id), Wait);
+        pump.RunCore();
+        prime = false;
+
+        var running = Task.Run(pump.RunCore);
+        try
+        {
+            Assert.True(entered.Wait(TimeSpan.FromSeconds(5)));
+            pump.Dispose();
+            Assert.Equal("9,3,4,5,6,7,8,1", string.Join(",", stopped));
+        }
+        finally
+        {
+            resume.Set();
+            await running;
+        }
+
+        Assert.Equal(2, observed);
+        Assert.False(steppedUnowned);
+        Assert.Equal("9,3,4,5,6,7,8,1,2", string.Join(",", stopped));
+    }
+
     private static void GameplayWaits()
     {
         using var pump = new ManagedPlayerLoop();
@@ -114,6 +329,32 @@ internal static class RuntimeV2Tests
         frame.GetResult();
     }
 
+    private static void RealtimeDelayControl()
+    {
+        using var pump = new ManagedPlayerLoop();
+        const PlayerLoopTiming timing = PlayerLoopTiming.LastPreUpdate;
+        PlayerLoopHelper.SetStrategy(timing, pump);
+
+        var stale = LuminTask.Delay(Timeout.Infinite, timing);
+        stale.SetResult();
+        stale.GetResult();
+        var reused = LuminTaskSource.Create(out var handle).SuppressCancellationThrow();
+
+        using var cancel = new CancellationTokenSource();
+        var unregistered = LuminTask.Delay(Timeout.Infinite, timing, cancel.Token);
+        var registered = LuminTask.Delay(Timeout.Infinite, timing, cancel.Token).SuppressCancellationThrow();
+        pump.RunCore();
+        Assert.False(reused.IsCompleted || unregistered.IsCompleted || registered.IsCompleted);
+
+        cancel.Cancel();
+        Assert.False(unregistered.IsCompleted || registered.IsCompleted);
+        pump.RunCore();
+        Assert.True(unregistered.SuppressCancellationThrow().GetResult());
+        Assert.True(registered.GetResult());
+        Assert.True(LuminTaskSource.SetResult(handle));
+        Assert.False(reused.GetResult());
+    }
+
     private static void CacheIndex()
     {
         int limit = LuminTaskIdleCache.MaxIdleObjectBytes;
@@ -129,6 +370,7 @@ internal static class RuntimeV2Tests
                 var s = LuminTaskSource.GetStorageStatistics();
                 Assert.Equal(nodes.Length * 48, s.IdleObjectBytes);
                 Assert.True(s.IdleIndexBytes > 0);
+                Assert.True(LuminTaskIdleCache.Take(new TypeDelegator(nodes[0].GetType())) == null);
                 for (int i = 0; i < nodes.Length; i++)
                 {
                     var expected = nodes[(i * 5 + round) % nodes.Length];
@@ -145,6 +387,51 @@ internal static class RuntimeV2Tests
         {
             LuminTaskSource.Trim();
             LuminTaskIdleCache.MaxIdleObjectBytes = limit;
+        }
+    }
+
+    private static void CacheUnderPressure()
+    {
+        const int budget = 4096;
+        const int charge = 64;
+        int previousBudget = LuminTaskIdleCache.MaxIdleObjectBytes;
+        var recent = new Node<Guid>[8];
+        try
+        {
+            LuminTaskSource.Trim();
+            LuminTaskIdleCache.MaxIdleObjectBytes = budget;
+            Seed<byte>();
+            Seed<short>();
+            Seed<int>();
+            Seed<long>();
+            Seed<sbyte>();
+            Seed<ushort>();
+            Seed<uint>();
+            Seed<ulong>();
+
+            for (int round = 0; round < 32; round++)
+            {
+                for (int i = 0; i < recent.Length; i++)
+                    recent[i] = (Node<Guid>?)LuminTaskIdleCache.Take(typeof(Node<Guid>)) ?? new Node<Guid>();
+                foreach (var node in recent) LuminTaskIdleCache.Return(node, charge);
+                Assert.True(LuminTaskIdleCache.RetainedBytes <= budget);
+            }
+
+            foreach (var expected in recent.Reverse())
+            {
+                Assert.True(ReferenceEquals(expected, LuminTaskIdleCache.Take(typeof(Node<Guid>))));
+                Assert.True(expected.CacheNext == null);
+            }
+        }
+        finally
+        {
+            LuminTaskSource.Trim();
+            LuminTaskIdleCache.MaxIdleObjectBytes = previousBudget;
+        }
+
+        static void Seed<T>()
+        {
+            for (int i = 0; i < 8; i++) LuminTaskIdleCache.Return(new Node<T>(), charge);
         }
     }
 
@@ -180,6 +467,28 @@ internal static class RuntimeV2Tests
             Assert.False(ReferenceEquals(first.Runner, next.Runner));
         };
         Assert.Equal(71, Immediate(first).GetResult());
+    }
+
+    // The registration frame stays live while a second callback completes on another
+    // thread. A nested call to the same async method must get a different runner.
+    private static async LuminTask<int> AwaitBoth(ImmediateAwaiter first, LuminTask<int> second)
+    {
+        await first;
+        return await second;
+    }
+
+    private static void OverlappingCallbacks()
+    {
+        var first = new ImmediateAwaiter();
+        LuminTaskSource.Rent<int>(out var handle);
+        first.AfterResume = () =>
+        {
+            Task.Run(() => LuminTaskSource.SetResult(handle, 17)).GetAwaiter().GetResult();
+            var nested = new ImmediateAwaiter();
+            Assert.Equal(23, AwaitBoth(nested, LuminTask.FromResult(23)).GetResult());
+            Assert.False(ReferenceEquals(first.Runner, nested.Runner));
+        };
+        Assert.Equal(17, AwaitBoth(first, LuminTaskSource.ToTask<int>(handle)).GetResult());
     }
 
     private sealed class ThrowingAwaiter : ICriticalNotifyCompletion
@@ -253,6 +562,87 @@ internal static class RuntimeV2Tests
         Assert.True(ReferenceEquals(userBox, asObject.GetResult()));
         Assert.Equal(7, userBox.Item);
         userBox.Dispose();
+    }
+
+    private static void SlotSnapshots()
+    {
+        LuminTaskSource.Trim();
+        const int fillers = 33;
+        var handles = new ulong[fillers];
+        for (int i = 0; i < handles.Length; i++) LuminTaskSource.Rent(out handles[i]);
+
+        var task = LuminTaskSource.Create<int>(out ulong observed);
+        var canceledTask = LuminTaskSource.Create(out ulong canceled);
+        var faultedTask = LuminTaskSource.Create(out ulong faulted);
+        task.OnCompleted(static () => { });
+        Assert.True(LuminTaskSource.SetCanceled(canceled));
+        Assert.True(LuminTaskSource.SetException(faulted, new InvalidOperationException()));
+
+        var snapshots = new LuminTaskSlotSnapshot[LuminTaskBag.GetLiveCount() + 1];
+        Assert.Equal(0, LuminTaskSource.CopyActiveSlots(Span<LuminTaskSlotSnapshot>.Empty, out int active));
+        Assert.Equal(1, LuminTaskSource.CopyActiveSlots(snapshots.AsSpan(0, 1), out int truncatedActive));
+        Assert.Equal(active, truncatedActive);
+        int count = LuminTaskSource.CopyActiveSlots(snapshots, out active);
+        Assert.Equal(active, count);
+        Assert.Equal(0UL, snapshots[count].Handle);
+        for (int i = 1; i < count; i++) Assert.True(snapshots[i - 1].SlotId < snapshots[i].SlotId);
+        var row = Array.Find(snapshots, slot => slot.Handle == observed);
+        Assert.Equal(observed >> 16, row.Generation);
+        Assert.Equal(LuminTaskStatus.Pending, row.Status);
+        Assert.True(row.HasRegisteredConsumer);
+        Assert.Equal(LuminTaskStatus.Canceled, Array.Find(snapshots, slot => slot.Handle == canceled).Status);
+        row = Array.Find(snapshots, slot => slot.Handle == faulted);
+        Assert.Equal(LuminTaskStatus.Faulted, row.Status);
+        Assert.False(row.HasRegisteredConsumer);
+
+        Assert.True(LuminTaskSource.SetResult(observed, 42));
+        count = LuminTaskSource.CopyActiveSlots(snapshots, out _);
+        row = Array.Find(snapshots, slot => slot.Handle == observed);
+        Assert.Equal(LuminTaskStatus.Succeeded, row.Status);
+        Assert.True(row.HasRegisteredConsumer);
+        Assert.Equal(42, task.GetResult());
+        canceledTask.Forget();
+        faultedTask.Forget(static _ => { });
+        foreach (ulong handle in handles)
+        {
+            Assert.True(LuminTaskSource.SetResult(handle));
+            LuminTaskSource.ToTask(handle).GetResult();
+        }
+
+        LuminTaskSource.Trim();
+        count = LuminTaskSource.CopyActiveSlots(snapshots, out _);
+        foreach (var slot in snapshots.AsSpan(0, count)) Assert.True(slot.Handle != observed &&
+            slot.Handle != canceled && slot.Handle != faulted && !handles.Contains(slot.Handle));
+    }
+
+    private static void LateRegistrationAndReuse()
+    {
+        for (int i = 0; i < 256; i++)
+        {
+            LuminTaskSource.Rent<int>(out ulong old);
+            Assert.True(LuminTaskSource.SetResult(old, 17));
+            int called = 0, accepted = 0;
+            ulong fresh = 0;
+            Parallel.Invoke(() =>
+            {
+                try
+                {
+                    LuminTaskSource.ToTask<int>(old).OnCompleted(() => Interlocked.Increment(ref called));
+                    accepted = 1;
+                }
+                catch (InvalidOperationException) { }
+            }, () =>
+            {
+                Assert.Equal(17, LuminTaskSource.ToTask<int>(old).GetResult());
+                LuminTaskSource.Rent<int>(out fresh);
+            });
+            Assert.Equal(accepted, called);
+            var task = LuminTaskSource.ToTask<int>(fresh);
+            task.OnCompleted(() => called++);
+            Assert.True(LuminTaskSource.SetResult(fresh, 23));
+            Assert.Equal(accepted + 1, called);
+            Assert.Equal(23, task.GetResult());
+        }
     }
 
     private static async LuminTask<object> HoldUntil(LuminTask wait, object value)

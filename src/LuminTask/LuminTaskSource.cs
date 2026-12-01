@@ -22,11 +22,19 @@ public static partial class LuminTaskSource
     /// <summary>Storage owned by the library. Each subsystem is sampled under its own gate.</summary>
     public static LuminTaskStorageStatistics GetStorageStatistics()
     {
-        SlotStore.Snapshot(out int live, out int capacity, out int peak, out int directoryLength);
+        SlotStore.Snapshot(out int live, out int capacity, out int peak, out int directoryLength, out long slotArrayBytes);
         Utility.LuminTaskIdleCache.Snapshot(out int objectBytes, out int indexBytes);
         return new LuminTaskStorageStatistics(live, capacity, peak, directoryLength,
-            objectBytes, indexBytes, PlayerLoopHelper.GetBufferBytes());
+            objectBytes, indexBytes, slotArrayBytes, PlayerLoopHelper.GetBufferBytes());
     }
+
+    /// <summary>
+    /// Copies leased slots in slot order into caller-owned storage. The return value is the number
+    /// copied. <paramref name="activeSlots"/> also counts slots that did not fit the destination.
+    /// Slot identities are stable during the copy. Each slot's status is sampled independently.
+    /// </summary>
+    public static int CopyActiveSlots(Span<LuminTaskSlotSnapshot> destination, out int activeSlots)
+        => SlotStore.CopyActiveSlots(destination, out activeSlots);
 
     /// <summary>
     /// Rents a source and returns the task that observes it. The caller owns exactly one completion
@@ -102,7 +110,8 @@ public readonly struct LuminTaskStorageStatistics
     public readonly int IdleObjectBytes, IdleIndexBytes;
     public readonly long SlotArrayBytes, DirectoryArrayBytes, SchedulerArrayBytes;
 
-    internal LuminTaskStorageStatistics(int live, int capacity, int peak, int directoryLength, int idleBytes, int indexBytes, long bufferBytes)
+    internal LuminTaskStorageStatistics(int live, int capacity, int peak, int directoryLength, int idleBytes, int indexBytes,
+        long slotArrayBytes, long bufferBytes)
     {
         ActiveSlots = live;
         BackedSlots = capacity;
@@ -111,7 +120,7 @@ public readonly struct LuminTaskStorageStatistics
         IdleObjectBytes = idleBytes;
         IdleIndexBytes = indexBytes;
         DirectoryArrayBytes = (long)directoryLength * SlotStore.DirectoryEntrySize;
-        SlotArrayBytes = (long)capacity * Unsafe.SizeOf<Slot>();
+        SlotArrayBytes = slotArrayBytes;
         SchedulerArrayBytes = bufferBytes;
     }
 }

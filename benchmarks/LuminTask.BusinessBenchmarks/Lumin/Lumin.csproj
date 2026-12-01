@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <DefineConstants>$(DefineConstants);BUSINESS_LUMIN</DefineConstants>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../LuminTask.BusinessWorkloads/BusinessFlows.cs" Link="BusinessFlows.cs" />
+    <ProjectReference Include="../../LuminTask.BusinessWorkloads/LuminTask.BusinessWorkloads.csproj" />
+    <ProjectReference Include="../../../src/LuminTask/LuminTask.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,9 +1,7 @@
-using System;
 using System.Diagnostics;
 using System.Threading;
 using System.Runtime.CompilerServices;
 using LuminThread.Interface;
-using LuminThread.Utility;
 
 namespace LuminThread.TaskSource.Promise;
 
@@ -20,9 +18,10 @@ internal static class DelayPromise
             return false;
         }
 
-        var page = LuminTaskSource.Enter(state.Handle, out int index, out long control, pendingOnly: true);
+        var page = SlotStore.Find(state.Handle, out int index);
         if (page == null) return false;
-        ref var slot = ref page.Slots[index];
+        var slot = page.GetSlot(index);
+        if (!LuminTaskSource.EnterAwaitedDelay(ref slot, state.Handle, out long control)) return false;
         if (Stopwatch.GetTimestamp() - slot.Data.First < slot.Data.Second)
         {
             Volatile.Write(ref slot.Control, control);

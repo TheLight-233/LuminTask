@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <DefineConstants>$(DefineConstants);BUSINESS_UNI</DefineConstants>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../LuminTask.BusinessWorkloads/BusinessFlows.cs" Link="BusinessFlows.cs" />
+    <ProjectReference Include="../../LuminTask.BusinessWorkloads/LuminTask.BusinessWorkloads.csproj" />
+    <PackageReference Include="UniTask" Version="2.5.10" />
+  </ItemGroup>
+</Project>

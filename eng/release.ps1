@@ -3,6 +3,9 @@ param(
     [string]$Version,
     [string]$Output = 'artifacts/release',
     [switch]$NativeAot,
+    [switch]$Trimmed,
+    [string]$ApiBaselineVersion,
+    [string]$ApiBaselineSource,
     [switch]$Tag
 )
 
@@ -21,6 +24,11 @@ try {
     if ($Tag -and $Version -cne $declared) {
         throw "Tagged release must match LuminTaskVersion ($declared)."
     }
+    $revision = & git rev-parse HEAD
+    if ($LASTEXITCODE -or $revision -cnotmatch '^[a-f0-9]{40}$') { throw 'Could not resolve the source revision.' }
+    $dirty = [bool](& git status --porcelain)
+    if ($LASTEXITCODE) { throw 'Could not read checkout status.' }
+    if ($Tag -and $dirty) { throw 'A tagged release requires a clean checkout.' }
     if (Test-Path $outputRoot) {
         if (Get-ChildItem -LiteralPath $outputRoot -Force | Select-Object -First 1) {
             throw "Choose an empty candidate directory ($outputRoot)."
@@ -34,69 +42,51 @@ try {
 
     $packages = New-Item -ItemType Directory -Force -Path (Join-Path $outputRoot 'packages')
     $checks = New-Item -ItemType Directory -Force -Path (Join-Path $outputRoot 'checks')
+    & (Join-Path $PSScriptRoot 'sync-readme.ps1') -Check
+    $packageReadme = Join-Path $root 'src/LuminTask/README.md'
+    if ($Tag) {
+        $packageReadme = Join-Path $checks 'README.md'
+        & (Join-Path $PSScriptRoot 'sync-readme.ps1') -Revision "v$Version" -Output $packageReadme
+    }
     $versionArg = "-p:LuminTaskVersion=$Version"
-    Invoke-DotNet build src/LuminTask.AsyncEx -c Release $versionArg
-    Invoke-DotNet pack src/LuminTask -c Release --no-build $versionArg -o $packages.FullName
+    $buildArgs = @($versionArg, '-p:ContinuousIntegrationBuild=true')
+    if ($ApiBaselineVersion) {
+        $buildArgs += "-p:PackageValidationBaselineVersion=$ApiBaselineVersion"
+        if ($ApiBaselineSource) { $buildArgs += "-p:RestoreAdditionalProjectSources=$ApiBaselineSource" }
+    }
+    elseif ($ApiBaselineSource) { throw 'A baseline source requires a baseline version.' }
+    Invoke-DotNet build src/LuminTask.AsyncEx -c Release @buildArgs
+    Invoke-DotNet pack src/LuminTask -c Release --no-build @buildArgs "-p:LuminTaskPackageReadme=$packageReadme" -o $packages.FullName
 
     $package = Join-Path $packages "LuminTask.$Version.nupkg"
     $symbols = Join-Path $packages "LuminTask.$Version.snupkg"
-    $tfms = 'netstandard2.1', 'net8.0', 'net9.0', 'net10.0'
-    function Assert-Archive($file, $entries) {
+    $tfms = $versions.LuminTaskRuntimeFrameworks.Split(';')
+    function Assert-Archive($file, $entries, $expectedReadme) {
         $archive = [IO.Compression.ZipFile]::OpenRead($file)
         try {
             foreach ($name in $entries) {
                 if (!$archive.GetEntry($name)) { throw "$file is missing $name." }
+            }
+            if ($expectedReadme) {
+                $reader = [IO.StreamReader]::new($archive.GetEntry('README.md').Open())
+                try {
+                    if ($reader.ReadToEnd() -cne [IO.File]::ReadAllText($expectedReadme)) {
+                        throw "$file contains a different README than the release input."
+                    }
+                }
+                finally { $reader.Dispose() }
             }
         }
         finally { $archive.Dispose() }
     }
     $runtimeEntries = foreach ($tfm in $tfms) { "lib/$tfm/LuminTask.dll"; "lib/$tfm/LuminTask.AsyncEx.dll" }
     $symbolEntries = $runtimeEntries -replace '\.dll$', '.pdb'
-    Assert-Archive $package ($runtimeEntries + 'analyzers/dotnet/cs/LuminTask.Analyzer.dll' + 'README.md')
+    Assert-Archive $package ($runtimeEntries + 'analyzers/dotnet/cs/LuminTask.Analyzer.dll' + 'analyzers/dotnet/cs/LuminTask.CodeFixes.dll' + 'README.md') $packageReadme
     Assert-Archive $symbols $symbolEntries
+    Invoke-DotNet run --project tools/LuminTask.RepositoryChecks -c Release -- . Release $package $symbols $revision
 
-    $consumer = Join-Path $checks 'LuminTask.Tests.Package'
-    New-Item -ItemType Directory -Force $consumer | Out-Null
-    Copy-Item tests/LuminTask.Tests.Package/*.cs, tests/LuminTask.Tests.Package/*.csproj $consumer
-    $config = New-Object System.Xml.XmlDocument
-    $config.LoadXml(@'
-<configuration>
-  <packageSources>
-    <clear />
-    <add key="candidate" value="" />
-    <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
-  </packageSources>
-  <packageSourceMapping>
-    <packageSource key="candidate"><package pattern="LuminTask" /></packageSource>
-    <packageSource key="nuget.org"><package pattern="*" /></packageSource>
-  </packageSourceMapping>
-</configuration>
-'@)
-    $config.configuration.packageSources.add[0].SetAttribute('value', $packages.FullName)
-    $configPath = Join-Path $checks 'NuGet.Config'
-    $config.Save($configPath)
-    $restoreArgs = @('--configfile', $configPath, '--packages', (Join-Path $checks 'nuget'), $versionArg)
-    Invoke-DotNet restore $consumer @restoreArgs
-    Invoke-DotNet run --project $consumer -c Release --no-restore $versionArg
-
-    $invalid = & dotnet build $consumer -c Release --no-restore $versionArg '-p:DefineConstants=INVALID_CONSUMPTION' 2>&1
-    $invalidExitCode = $LASTEXITCODE
-    $invalid | Set-Content (Join-Path $checks 'analyzer.log')
-    if ($invalidExitCode -eq 0 -or ($invalid -join "`n") -notmatch 'error LUM1001') {
-        throw 'The installed analyzer did not reject an abandoned task with LUM1001.'
-    }
-
-    if ($NativeAot) {
-        $aotProject = Join-Path $checks 'LuminTask.Tests.Aot'
-        New-Item -ItemType Directory -Force $aotProject | Out-Null
-        Copy-Item tests/LuminTask.Tests.Aot/*.csproj $aotProject
-        Invoke-DotNet restore $aotProject @restoreArgs '-warnaserror:NU1903,NU1904'
-        $native = Join-Path $checks 'native'
-        Invoke-DotNet publish $aotProject -c Release --no-restore $versionArg -o $native
-        $executable = Join-Path $native ('LuminTask.Tests.Aot' + $(if ($IsWindows) { '.exe' }))
-        & $executable
-        if ($LASTEXITCODE -ne 0) { throw 'The NativeAOT package consumer failed.' }
-    }
+    $candidateArgs = @{ Package = $package; Output = $checks.FullName; NativeAot = $NativeAot; Trimmed = $Trimmed }
+    & (Join-Path $PSScriptRoot 'test-candidate.ps1') @candidateArgs
 
     $unity = Join-Path $checks 'unity'
     $runtime = New-Item -ItemType Directory -Force -Path (Join-Path $unity 'Assets/LuminTask')
@@ -126,6 +116,17 @@ try {
     $zip = Join-Path $packages "LuminTask.Unity.$Version.zip"
     [IO.Compression.ZipFile]::CreateFromDirectory($unity, $zip)
 
+    [ordered]@{
+        version = $Version
+        revision = $revision
+        dirty = $dirty
+        sdk = (dotnet --version)
+        targetFrameworks = $tfms
+        apiBaseline = $ApiBaselineVersion
+        assets = @(Get-ChildItem -LiteralPath $packages -File | Sort-Object Name | ForEach-Object {
+            [ordered]@{ name = $_.Name; bytes = $_.Length; sha256 = (Get-FileHash -LiteralPath $_.FullName).Hash.ToLowerInvariant() }
+        })
+    } | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 (Join-Path $packages 'BUILDINFO.json')
     Get-ChildItem -LiteralPath $packages -File | Sort-Object Name | ForEach-Object {
         "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)"
     } | Set-Content -Encoding ascii (Join-Path $packages 'SHA256SUMS')

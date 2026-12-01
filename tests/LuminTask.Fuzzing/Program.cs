@@ -1,6 +1,9 @@
 using LuminThread;
 using LuminThread.Utility;
 
+if (args.Length > 0 && args[0].StartsWith("--", StringComparison.Ordinal))
+    return ConcurrentFuzz.Run(args);
+
 if (args.Length > 3)
     throw new ArgumentException("Usage: LuminTask.Fuzzing [seed] [iterations] [repro-file]");
 

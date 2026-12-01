@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="940" height="532" viewBox="0 0 940 532"
+     role="img" aria-labelledby="title desc" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif">
+<title id="title">CoreCLR backend · .NET 11</title><desc id="desc">BenchmarkDotNet mean time and managed allocations per batch Order, mixed synchronous/asynchronous, and fan-out workflows. Scale per panel.</desc>
+<rect x="0.5" y="0.5" width="939" height="531" rx="10" fill="#0D1117" stroke="#30363D"/>
+<text x="22" y="30" font-size="18" font-weight="600" text-anchor="start" fill="#E6EDF3">CoreCLR backend · .NET 11</text>
+<text x="22" y="52" font-size="12" font-weight="400" text-anchor="start" fill="#9198A1">BenchmarkDotNet mean time and managed allocations per batch</text>
+<text x="22" y="78" font-size="14" font-weight="600" text-anchor="start" fill="#E6EDF3">Order · 1 in flight</text>
+<text x="22" y="106" font-size="13" font-weight="400" text-anchor="start" fill="#E6EDF3">Runtime Async</text>
+<rect x="126" y="91" width="189" height="22" rx="4" fill="#21262D"/>
+<rect x="126.00" y="91" width="171.86" height="22" rx="4" fill="#64748B"/>
+<text x="458" y="106" font-size="12" font-weight="400" text-anchor="end" fill="#E6EDF3">242.6 ns · 576 B</text>
+<text x="22" y="139" font-size="13" font-weight="600" text-anchor="start" fill="#E6EDF3">LuminTask</text>
+<rect x="126" y="124" width="189" height="22" rx="4" fill="#21262D"/>
+<rect x="126.00" y="124" width="187.02" height="22" rx="4" fill="#0891B2"/>
+<text x="458" y="139" font-size="12" font-weight="600" text-anchor="end" fill="#E6EDF3">264.0 ns · 0 B</text>
+<text x="22" y="172" font-size="13" font-weight="400" text-anchor="start" fill="#E6EDF3">UniTask</text>
+<rect x="126" y="157" width="189" height="22" rx="4" fill="#21262D"/>
+<rect x="126.00" y="157" width="189.00" height="22" rx="4" fill="#8B5CF6"/>
+<text x="458" y="172" font-size="12" font-weight="400" text-anchor="end" fill="#E6EDF3">266.8 ns · 208 B</text>
+<text x="482" y="78" font-size="14" font-weight="600" text-anchor="start" fill="#E6EDF3">Order · 32 in flight</text>
+<text x="482" y="106" font-size="13" font-weight="400" text-anchor="start" fill="#E6EDF3">Runtime Async</text>
+<rect x="586" y="91" width="189" height="22" rx="4" fill="#21262D"/>
+<rect x="586.00" y="91" width="148.75" height="22" rx="4" fill="#64748B"/>
+<text x="918" y="106" font-size="12" font-weight="400" text-anchor="end" fill="#E6EDF3">6.858 µs · 20,664 B</text>
+<text x="482" y="139" font-size="13" font-weight="600" text-anchor="start" fill="#E6EDF3">LuminTask</text>
+<rect x="586" y="124" width="189" height="22" rx="4" fill="#21262D"/>
+<rect x="586.00" y="124" width="185.55" height="22" rx="4" fill="#0891B2"/>
+<text x="918" y="139" font-size="12" font-weight="600" text-anchor="end" fill="#E6EDF3">8.555 µs · 0 B</text>
+<text x="482" y="172" font-size="13" font-weight="400" text-anchor="start" fill="#E6EDF3">UniTask</text>
+<rect x="586" y="157" width="189" height="22" rx="4" fill="#21262D"/>
+<rect x="586.00" y="157" width="189.00" height="22" rx="4" fill="#8B5CF6"/>
+<text x="918" y="172" font-size="12" font-weight="400" text-anchor="end" fill="#E6EDF3">8.714 µs · 6,656 B</text>
+<text x="22" y="222" font-size="14" font-weight="600" text-anchor="start" fill="#E6EDF3">Mixed · 1 in flight</text>
+<text x="22" y="250" font-size="13" font-weight="400" text-anchor="start" fill="#E6EDF3">Runtime Async</text>
+<rect x="126" y="235" width="189" height="22" rx="4" fill="#21262D"/>
+<rect x="126.00" y="235" width="189.00" height="22" rx="4" fill="#64748B"/>
+<text x="458" y="250" font-size="12" font-weight="400" text-anchor="end" fill="#E6EDF3">209.2 ns · 496 B</text>
+<text x="22" y="283" font-size="13" font-weight="600" text-anchor="start" fill="#E6EDF3">LuminTask</text>
+<rect x="126" y="268" width="189" height="22" rx="4" fill="#21262D"/>
+<rect x="126.00" y="268" width="131.36" height="22" rx="4" fill="#0891B2"/>
+<text x="458" y="283" font-size="12" font-weight="600" text-anchor="end" fill="#E6EDF3">145.4 ns · 0 B</text>
+<text x="22" y="316" font-size="13" font-weight="400" text-anchor="start" fill="#E6EDF3">UniTask</text>
+<rect x="126" y="301" width="189" height="22" rx="4" fill="#21262D"/>
+<rect x="126.00" y="301" width="188.73" height="22" rx="4" fill="#8B5CF6"/>
+<text x="458" y="316" font-size="12" font-weight="400" text-anchor="end" fill="#E6EDF3">208.9 ns · 312 B</text>
+<text x="482" y="222" font-size="14" font-weight="600" text-anchor="start" fill="#E6EDF3">Mixed · 32 in flight</text>
+<text x="482" y="250" font-size="13" font-weight="400" text-anchor="start" fill="#E6EDF3">Runtime Async</text>
+<rect x="586" y="235" width="189" height="22" rx="4" fill="#21262D"/>
+<rect x="586.00" y="235" width="189.00" height="22" rx="4" fill="#64748B"/>
+<text x="918" y="250" font-size="12" font-weight="400" text-anchor="end" fill="#E6EDF3">2.243 µs · 6,200 B</text>
+<text x="482" y="283" font-size="13" font-weight="600" text-anchor="start" fill="#E6EDF3">LuminTask</text>
+<rect x="586" y="268" width="189" height="22" rx="4" fill="#21262D"/>
+<rect x="586.00" y="268" width="109.18" height="22" rx="4" fill="#0891B2"/>
+<text x="918" y="283" font-size="12" font-weight="600" text-anchor="end" fill="#E6EDF3">1.296 µs · 0 B</text>
+<text x="482" y="316" font-size="13" font-weight="400" text-anchor="start" fill="#E6EDF3">UniTask</text>
+<rect x="586" y="301" width="189" height="22" rx="4" fill="#21262D"/>
+<rect x="586.00" y="301" width="149.44" height="22" rx="4" fill="#8B5CF6"/>
+<text x="918" y="316" font-size="12" font-weight="400" text-anchor="end" fill="#E6EDF3">1.774 µs · 2,496 B</text>
+<text x="22" y="366" font-size="14" font-weight="600" text-anchor="start" fill="#E6EDF3">FanOut · 1 in flight</text>
+<text x="22" y="394" font-size="13" font-weight="400" text-anchor="start" fill="#E6EDF3">Runtime Async</text>
+<rect x="126" y="379" width="189" height="22" rx="4" fill="#21262D"/>
+<rect x="126.00" y="379" width="189.00" height="22" rx="4" fill="#64748B"/>
+<text x="458" y="394" font-size="12" font-weight="400" text-anchor="end" fill="#E6EDF3">277.4 ns · 904 B</text>
+<text x="22" y="427" font-size="13" font-weight="600" text-anchor="start" fill="#E6EDF3">LuminTask</text>
+<rect x="126" y="412" width="189" height="22" rx="4" fill="#21262D"/>
+<rect x="126.00" y="412" width="132.18" height="22" rx="4" fill="#0891B2"/>
+<text x="458" y="427" font-size="12" font-weight="600" text-anchor="end" fill="#E6EDF3">194.0 ns · 0 B</text>
+<text x="22" y="460" font-size="13" font-weight="400" text-anchor="start" fill="#E6EDF3">UniTask</text>
+<rect x="126" y="445" width="189" height="22" rx="4" fill="#21262D"/>
+<rect x="126.00" y="445" width="155.89" height="22" rx="4" fill="#8B5CF6"/>
+<text x="458" y="460" font-size="12" font-weight="400" text-anchor="end" fill="#E6EDF3">228.8 ns · 208 B</text>
+<text x="482" y="366" font-size="14" font-weight="600" text-anchor="start" fill="#E6EDF3">FanOut · 32 in flight</text>
+<text x="482" y="394" font-size="13" font-weight="400" text-anchor="start" fill="#E6EDF3">Runtime Async</text>
+<rect x="586" y="379" width="189" height="22" rx="4" fill="#21262D"/>
+<rect x="586.00" y="379" width="189.00" height="22" rx="4" fill="#64748B"/>
+<text x="918" y="394" font-size="12" font-weight="400" text-anchor="end" fill="#E6EDF3">9.231 µs · 31,160 B</text>
+<text x="482" y="427" font-size="13" font-weight="600" text-anchor="start" fill="#E6EDF3">LuminTask</text>
+<rect x="586" y="412" width="189" height="22" rx="4" fill="#21262D"/>
+<rect x="586.00" y="412" width="128.22" height="22" rx="4" fill="#0891B2"/>
+<text x="918" y="427" font-size="12" font-weight="600" text-anchor="end" fill="#E6EDF3">6.262 µs · 0 B</text>
+<text x="482" y="460" font-size="13" font-weight="400" text-anchor="start" fill="#E6EDF3">UniTask</text>
+<rect x="586" y="445" width="189" height="22" rx="4" fill="#21262D"/>
+<rect x="586.00" y="445" width="150.49" height="22" rx="4" fill="#8B5CF6"/>
+<text x="918" y="460" font-size="12" font-weight="400" text-anchor="end" fill="#E6EDF3">7.350 µs · 6,656 B</text>
+<text x="22" y="517" font-size="11" font-weight="400" text-anchor="start" fill="#9198A1">Order, mixed synchronous/asynchronous, and fan-out workflows. Scale per panel.</text>
+</svg>

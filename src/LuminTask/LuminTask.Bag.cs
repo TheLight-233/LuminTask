@@ -1,6 +1,8 @@
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System;
 using System.Threading;
+using LuminThread.Interface;
 using LuminThread.Utility;
 
 namespace LuminThread;
@@ -29,13 +31,83 @@ internal abstract class SlotObserver
     internal abstract void Completed(ulong handle, int index);
 }
 
-internal struct Slot
+[StructLayout(LayoutKind.Sequential, Pack = 4)]
+internal struct SlotBody
 {
-    internal long Control;
     internal Inline16 Data;
-    internal Action<object>? Continuation;
     internal object? ContinuationState, Payload;
     internal SlotProducer? ProducerState;
+}
+
+internal readonly struct Slot
+{
+    private readonly SlotStore.Page? _page;
+    private readonly int _offset;
+
+    internal Slot(SlotStore.Page page, int offset) { _page = page; _offset = offset; }
+    internal bool IsNull => _page == null;
+
+    internal ref long Control
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => ref _page!.GetControl(_offset);
+    }
+
+    internal ref Inline16 Data
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => ref Body.Data;
+    }
+
+    internal ref object? ContinuationState
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => ref Body.ContinuationState;
+    }
+
+    internal ref SlotProducer? ProducerState
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => ref Body.ProducerState;
+    }
+
+    internal ref SlotBody Body
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => ref _page!.GetBody(_offset);
+    }
+
+    internal void SetContinuation(Action<object> value)
+    {
+        var column = _page!.Continuations ?? _page.EnsureContinuations();
+        column[_offset] = value;
+    }
+
+    internal ref object? Payload
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => ref Body.Payload;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal Action<object>? TakeContinuation()
+    {
+        var column = _page!.Continuations;
+        if (column == null) return null;
+        ref var cell = ref column[_offset];
+        var callback = Unsafe.As<Action<object>>(cell);
+        if (callback != null) cell = null;
+        return callback;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal object? TakePayload()
+    {
+        ref var cell = ref Body.Payload;
+        var payload = cell;
+        if (payload != null) cell = null;
+        return payload;
+    }
 }
 
 internal static class SlotStore
@@ -46,28 +118,92 @@ internal static class SlotStore
     private const int MaxPages = (MaxSlots + PageSize - 1) / PageSize;
     private const long LastGeneration = (1L << 48) - 1;
 
+    [StructLayout(LayoutKind.Sequential, Size = PageSize * sizeof(long))]
+    private struct ControlColumn
+    {
+        internal long First;
+    }
+
     internal sealed class Page
     {
-        internal readonly Slot[] Slots;
-        internal readonly int Number;
-        internal int NextVirgin, Used, Free = -1;
+        private ControlColumn _control;
+        private readonly SlotBody[] _bodies;
+        internal object?[]? Continuations;
+        internal int Count => _bodies.Length;
+        // Low bits identify the first slot in this page. The high bits are the
+        // last generation issued. A detached page leaves that watermark in its entry.
+        internal ulong BaseHandle;
+        internal int Used;
+        internal uint FreeMask;
         internal Page? Next;
 
-        internal Page(int number)
+        // Find rejects invalid raw indices, including the missing last slot in the final page.
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal ref long GetControl(int offset) => ref Unsafe.Add(ref _control.First, (nint)(uint)offset);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal ref SlotBody GetBody(int offset)
         {
-            Number = number;
-            Slots = new Slot[Math.Min(PageSize, MaxSlots - number * PageSize)];
+#if NET8_0_OR_GREATER
+            return ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_bodies), (nint)(uint)offset);
+#else
+            return ref _bodies[offset];
+#endif
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal Slot GetSlot(int offset) => new(this, offset);
+
+        internal object?[] EnsureContinuations() => Continuations ?? AllocateColumn(ref Continuations, Count);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static object?[] AllocateColumn(ref object?[]? column, int length)
+        {
+            var current = Volatile.Read(ref column);
+            if (current != null) return current;
+            var created = new object?[length];
+            return Interlocked.CompareExchange(ref column, created, null) ?? created;
+        }
+
+        internal long ArrayBytes => PageSize * sizeof(long) + (long)_bodies.Length * Unsafe.SizeOf<SlotBody>() +
+            (long)IntPtr.Size * (Volatile.Read(ref Continuations)?.Length ?? 0);
+
+        internal Page(int number, long generation)
+        {
+            if (Unsafe.SizeOf<ControlColumn>() != PageSize * sizeof(long))
+                throw new PlatformNotSupportedException("Unexpected slot control layout.");
+            BaseHandle = ((ulong)generation << 16) | (uint)(number * PageSize + 1);
+            _bodies = new SlotBody[Math.Min(PageSize, MaxSlots - number * PageSize)];
+            FreeMask = uint.MaxValue >> (PageSize - Count);
         }
     }
 
-    // The generation survives detaching a completely empty page.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int TakeFreeOffset(Page page)
+    {
+        uint mask = page.FreeMask;
+        uint rest = mask - 1;
+        page.FreeMask = mask & rest;
+#if NET8_0_OR_GREATER
+        return System.Numerics.BitOperations.TrailingZeroCount(mask);
+#else
+        // For a nonempty mask this produces one set bit per trailing zero.
+        uint count = (mask ^ rest) >> 1;
+        count -= (count >> 1) & 0x55555555u;
+        count = (count & 0x33333333u) + ((count >> 2) & 0x33333333u);
+        count = (count + (count >> 4)) & 0x0F0F0F0Fu;
+        return (int)((count * 0x01010101u) >> 24);
+#endif
+    }
+
+    // Observed generation while attached, generation watermark after detachment.
     private struct Entry
     {
         internal Page? Page;
         internal long Generation;
     }
 
-    private static readonly StorageGate Gate = new();
+    private static StorageGate _gate;
     private static Entry[] _directory = Array.Empty<Entry>();
     private static long _discardedGeneration;
     private static Page? _available;
@@ -75,46 +211,134 @@ internal static class SlotStore
     internal static int Capacity => Volatile.Read(ref _capacity);
     internal static int DirectoryEntrySize => Unsafe.SizeOf<Entry>();
     internal static int Live => Volatile.Read(ref _live);
-    internal static int Available { get { using (Gate.Enter()) return _capacity - _live - _unavailable; } }
-
-    internal static void Snapshot(out int live, out int capacity, out int peak, out int directoryLength)
+    internal static int Available
     {
-        using (Gate.Enter())
+        get
+        {
+            _gate.Enter();
+            try { return _capacity - _live - _unavailable; }
+            finally { _gate.Exit(); }
+        }
+    }
+
+    internal static void Snapshot(out int live, out int capacity, out int peak, out int directoryLength, out long arrayBytes)
+    {
+        _gate.Enter();
+        try
         {
             live = _live;
             capacity = _capacity;
             peak = _peakLive;
             directoryLength = _directory.Length;
+            arrayBytes = 0;
+            foreach (var entry in _directory)
+                if (entry.Page is { } page) arrayBytes += page.ArrayBytes;
         }
+        finally { _gate.Exit(); }
     }
 
+    internal static int CopyActiveSlots(Span<LuminTaskSlotSnapshot> destination, out int activeSlots)
+    {
+        _gate.Enter();
+        try
+        {
+            activeSlots = _live;
+            int limit = Math.Min(destination.Length, activeSlots);
+            int written = 0;
+            foreach (var entry in _directory)
+            {
+                if (written == limit) break;
+                var page = entry.Page;
+                if (page == null || page.Used == 0) continue;
+
+                uint firstSlot = (ushort)page.BaseHandle;
+                for (int offset = 0; offset < page.Count && written < limit; offset++)
+                {
+                    // The allocator gate stabilizes identity. Publication can still change state.
+                    long control = Volatile.Read(ref page.GetControl(offset));
+                    if ((control & LuminTaskSource.Active) == 0) continue;
+                    ulong handle = ((ulong)control & ~65535UL) | (firstSlot + (uint)offset);
+                    destination[written++] = new LuminTaskSlotSnapshot(handle,
+                        (LuminTaskStatus)(control & LuminTaskSource.StatusMask),
+                        (control & LuminTaskSource.Registered) != 0);
+                }
+            }
+            return written;
+        }
+        finally { _gate.Exit(); }
+    }
+
+#if NET8_0_OR_GREATER
     internal static ulong Rent(long flags, object? payload)
     {
         ulong handle;
-        using (Gate.Enter())
-        {
-            var page = _available ?? AddPage();
-            int offset = page.Free;
-            if (offset < 0) offset = page.NextVirgin++;
-            else page.Free = (int)page.Slots[offset].Data.First;
-            ref var slot = ref page.Slots[offset];
-            ref var entry = ref _directory[page.Number];
-            long generation = ++entry.Generation;
-            page.Used++;
-            if (++_live > _peakLive) _peakLive = _live;
-            if (page.Used == page.Slots.Length || generation == LastGeneration)
-            {
-                _available = page.Next;
-                page.Next = null;
-                if (generation == LastGeneration) _unavailable += page.Slots.Length - page.Used;
-            }
-            slot.Data = default;
-            slot.Payload = payload;
-            handle = ((ulong)generation << 16) | (uint)(page.Number * PageSize + offset + 1);
-            Volatile.Write(ref slot.Control, (generation << 16) | LuminTaskSource.Active | flags);
-        }
+        _gate.Enter();
+        // Page allocation is the only operation here that can throw. Keep its
+        // cleanup outside the warmed path so the JIT need not spill live values.
+        var page = _available ?? AddPageOrUnlock();
+        handle = RentFromPage(page, flags, payload);
+        _gate.Exit();
         LuminTaskLeakTracker.OnRent(handle);
         return handle;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static ulong RentFromPage(Page page, long flags, object? payload)
+    {
+        int offset = TakeFreeOffset(page);
+        var slot = page.GetSlot(offset);
+        ulong first = page.BaseHandle += 1UL << 16;
+        int used = ++page.Used;
+        if (++_live > _peakLive) _peakLive = _live;
+        bool retired = first >= (ulong)LastGeneration << 16;
+        if (used == page.Count || retired)
+        {
+            _available = page.Next;
+            page.Next = null;
+            if (retired) _unavailable += page.Count - used;
+        }
+        // Return clears Payload. Inline results and timer state initialize
+        // their own bytes before publishing or scheduling the slot.
+        if (payload != null) slot.Payload = payload;
+        Volatile.Write(ref slot.Control, ((long)first & ~65535L) | LuminTaskSource.Active | flags);
+        return first + (uint)offset;
+    }
+
+#else
+    internal static ulong Rent(long flags, object? payload)
+    {
+        _gate.Enter();
+        var page = _available ?? AddPageOrUnlock();
+        int offset = TakeFreeOffset(page);
+        var slot = page.GetSlot(offset);
+        ulong first = page.BaseHandle += 1UL << 16;
+        page.Used++;
+        if (++_live > _peakLive) _peakLive = _live;
+        if (page.Used == page.Count || (first >> 16) == LastGeneration)
+        {
+            _available = page.Next;
+            page.Next = null;
+            if ((first >> 16) == LastGeneration) _unavailable += page.Count - page.Used;
+        }
+        // Return clears Payload. Inline results and timer state initialize
+        // their own bytes before publishing or scheduling the slot.
+        if (payload != null) slot.Payload = payload;
+        ulong handle = first + (uint)offset;
+        Volatile.Write(ref slot.Control, ((long)first & ~65535L) | LuminTaskSource.Active | flags);
+        _gate.Exit();
+        LuminTaskLeakTracker.OnRent(handle);
+        return handle;
+    }
+#endif
+
+    private static Page AddPageOrUnlock()
+    {
+        try { return AddPage(); }
+        catch
+        {
+            _gate.Exit();
+            throw;
+        }
     }
 
     private static Page AddPage()
@@ -130,44 +354,208 @@ internal static class SlotStore
             for (int i = number; i < larger.Length; i++) larger[i].Generation = _discardedGeneration;
             Volatile.Write(ref _directory, larger);
         }
-        var page = new Page(number);
+        var page = new Page(number, _directory[number].Generation);
         Volatile.Write(ref _directory[number].Page, page);
-        _capacity += page.Slots.Length;
+        _capacity += page.Count;
         return _available = page;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static Page? Find(ulong handle, out int offset)
     {
+#if NET8_0_OR_GREATER
+        // Slot IDs occupy the positive short range. Invalid IDs become
+        // negative here and fail the same unsigned directory check as zero.
+        int index = unchecked((short)handle) - 1;
+#else
         int index = (ushort)handle - 1;
+#endif
         offset = index & (PageSize - 1);
         var directory = Volatile.Read(ref _directory);
         int number = index >> PageShift;
+#if NET8_0_OR_GREATER
+        if ((uint)number >= (uint)directory.Length) return null;
+#else
         if ((uint)number >= (uint)directory.Length || index >= MaxSlots) return null;
+#endif
         return Volatile.Read(ref directory[number].Page);
     }
 
-    internal static void Return(Page page, int offset, ulong handle)
+#if NET8_0_OR_GREATER
+    // The result bridge calls this only for reference-free values that fit inline.
+    internal static bool TryTakeInline<T>(ulong handle, out T value)
     {
-        LuminTaskLeakTracker.OnReturn(handle);
-        using (Gate.Enter())
+        const long mask = ~65535L | LuminTaskSource.Active | LuminTaskSource.KindMask | LuminTaskSource.StatusMask;
+        long expected = ((long)handle & ~65535L) | LuminTaskSource.Active
+            | ((long)Unsafe.SizeOf<T>() << LuminTaskSource.KindShift) | (long)LuminTaskStatus.Succeeded;
+        _gate.Enter();
+        var page = Find(handle, out int offset);
+        if (page != null)
         {
-            if (_directory[page.Number].Generation == LastGeneration) _unavailable++;
-            else if (page.Used == page.Slots.Length)
+            var slot = page.GetSlot(offset);
+            if ((Volatile.Read(ref slot.Control) & mask) == expected)
             {
-                page.Next = _available;
-                _available = page;
+                value = Unsafe.ReadUnaligned<T>(ref Unsafe.As<Inline16, byte>(ref slot.Data));
+                ReturnSlot(page, offset, ref slot);
+                _gate.Exit();
+                LuminTaskLeakTracker.OnReturn(handle);
+                return true;
             }
-            page.Slots[offset].Data.First = page.Free;
-            page.Free = offset;
-            page.Used--;
-            _live--;
         }
+        _gate.Exit();
+        value = default!;
+        return false;
+    }
+
+    // Terminal consumers already need the allocator gate to return the slot. Take
+    // the immutable outcome and invalidate its identity during the same acquisition.
+    internal static long Take(ulong handle, out Inline16 data, out object? payload)
+    {
+        object? result;
+        long control;
+        _gate.Enter();
+        control = TakeLocked(handle, out data, out result);
+        _gate.Exit();
+        if (result == null) payload = null;
+        else payload = result;
+#if DEBUG
+        if ((control & LuminTaskSource.StatusMask) != 0) LuminTaskLeakTracker.OnReturn(handle);
+#endif
+        return control;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static long TakeLocked(ulong handle, out Inline16 data, out object? payload)
+    {
+        long control = 0;
+        var page = Find(handle, out int offset);
+        if (page != null)
+        {
+            var slot = page.GetSlot(offset);
+            control = Volatile.Read(ref slot.Control);
+            if (!LuminTaskSource.Matches(control, handle)) control = 0;
+            else if ((control & LuminTaskSource.StatusMask) != 0)
+            {
+                data = slot.Data;
+                payload = slot.TakePayload();
+                ReturnSlot(page, offset, ref slot);
+                return control;
+            }
+        }
+        data = default;
+        payload = null;
+        return control;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void ReturnSlot(Page page, int offset, ref Slot slot)
+    {
+        Volatile.Write(ref slot.Control, 0);
+        if (page.BaseHandle >= (ulong)LastGeneration << 16) _unavailable++;
+        else if (page.Used == page.Count)
+        {
+            page.Next = _available;
+            _available = page;
+        }
+        page.FreeMask |= 1u << offset;
+        page.Used--;
+        _live--;
+    }
+#else
+    // Terminal consumers already need the allocator gate to return the slot. Take
+    // the immutable outcome and invalidate its identity during the same acquisition.
+    internal static long Take(ulong handle, out Inline16 data, out object? payload)
+    {
+        long control = 0;
+        Inline16 result = default;
+        object? outcome = null;
+        _gate.Enter();
+        // The directory and free links cannot change while this gate is held.
+        // A signed slot ID rejects zero, the missing last slot and higher IDs
+        // through the same unsigned bounds check.
+        var directory = _directory;
+        int index = unchecked((short)handle) - 1;
+        int number = index >> PageShift;
+        if ((uint)number < (uint)directory.Length)
+        {
+            var page = directory[number].Page;
+            if (page != null)
+            {
+                int offset = index & (PageSize - 1);
+                var slot = page.GetSlot(offset);
+                control = Volatile.Read(ref slot.Control);
+                if (!LuminTaskSource.Matches(control, handle)) control = 0;
+                else if ((control & LuminTaskSource.StatusMask) != 0)
+                {
+                    result = slot.Data;
+                    outcome = slot.TakePayload();
+                    Volatile.Write(ref slot.Control, 0);
+                    if (page.BaseHandle >= (ulong)LastGeneration << 16) _unavailable++;
+                    else if (page.Used == page.Count)
+                    {
+                        page.Next = _available;
+                        _available = page;
+                    }
+                    page.FreeMask |= 1u << offset;
+                    page.Used--;
+                    _live--;
+                }
+            }
+        }
+        _gate.Exit();
+        // Publish to the caller only after leaving the allocator gate.
+        data = result;
+        payload = outcome;
+        if ((control & LuminTaskSource.StatusMask) != 0) LuminTaskLeakTracker.OnReturn(handle);
+        return control;
+    }
+#endif
+
+    // Host maintenance leaves one page of free capacity and only unlinks pages
+    // whose rent generation stayed unchanged since an earlier empty observation.
+    internal static void ReclaimIdlePages()
+    {
+        const int minimumFree = PageSize * 2 - 1; // The final page has one fewer slot.
+        if (Capacity - Live < minimumFree || !_gate.TryEnter()) return;
+        try
+        {
+            int free = _capacity - _live - _unavailable;
+            var previous = _available;
+            if (free < minimumFree || previous == null) return;
+
+            // Keep the current rental head. The rest of the chain stays in order.
+            for (var page = previous.Next; page != null;)
+            {
+                var next = page.Next;
+                int number = ((ushort)page.BaseHandle - 1) >> PageShift;
+                ref var entry = ref _directory[number];
+                long generation = (long)(page.BaseHandle >> 16);
+                int size = page.Count;
+                if (page.Used == 0 && entry.Generation == generation && free - size >= PageSize)
+                {
+                    previous.Next = next;
+                    page.Next = null;
+                    // The observation is also the detached page's generation watermark.
+                    Volatile.Write(ref entry.Page, null);
+                    _capacity -= size;
+                    free -= size;
+                }
+                else
+                {
+                    // For attached pages this field records the last empty observation.
+                    entry.Generation = page.Used == 0 ? generation : -1;
+                    previous = page;
+                }
+                page = next;
+            }
+        }
+        finally { _gate.Exit(); }
     }
 
     internal static void Trim()
     {
-        using (Gate.Enter())
+        _gate.Enter();
+        try
         {
             _available = null;
             int keep = 0;
@@ -180,11 +568,15 @@ internal static class SlotStore
                     page.Next = null;
                     if (page.Used == 0)
                     {
+#if LUMINTASK_FUZZ_COVERAGE
+                        FuzzProbe.Hit(RuntimeEdge.TrimEmptyPage);
+#endif
+                        entry.Generation = (long)(page.BaseHandle >> 16);
                         Volatile.Write(ref entry.Page, null);
-                        _capacity -= page.Slots.Length;
-                        if (entry.Generation == LastGeneration) _unavailable -= page.Slots.Length;
+                        _capacity -= page.Count;
+                        if (entry.Generation == LastGeneration) _unavailable -= page.Count;
                     }
-                    else if (page.Used < page.Slots.Length && entry.Generation != LastGeneration)
+                    else if (page.Used < page.Count && (page.BaseHandle >> 16) != LastGeneration)
                     {
                         page.Next = _available;
                         _available = page;
@@ -203,6 +595,7 @@ internal static class SlotStore
                 Volatile.Write(ref _directory, compact);
             }
         }
+        finally { _gate.Exit(); }
     }
 }
 

@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Globalization;
+using System.Xml.Linq;
 using LuminThread;
 
 namespace LuminTaskUnitTest;
@@ -53,9 +55,16 @@ public static class Assert
 
 public sealed class TestRunner
 {
+    private readonly List<XElement> _results = [];
+    private string _group = "Runtime";
     public int Passed;
     public int Failed;
-    public readonly List<string> Failures = new();
+
+    public void BeginGroup(string name)
+    {
+        _group = name;
+        Console.WriteLine($"[{name}]");
+    }
 
     // Each test is awaited under a timeout, so a broken primitive surfaces as TIMEOUT rather
     // than hanging the whole run. The LuminTask is consumed exactly once (by Consume).
@@ -68,26 +77,18 @@ public sealed class TestRunner
             var finished = await Task.WhenAny(task, Task.Delay(timeoutMs));
             if (!ReferenceEquals(finished, task))
             {
-                sw.Stop();
-                Failed++;
                 var msg = $"{name} — TIMEOUT after {timeoutMs}ms (possible deadlock)";
-                Failures.Add(msg);
-                Console.WriteLine($"  [FAIL] {msg}");
+                Record(name, sw.Elapsed, msg);
                 return;
             }
 
             await task; // surface exceptions / assertion failures
-            sw.Stop();
-            Passed++;
-            Console.WriteLine($"  [PASS] {name} ({sw.ElapsedMilliseconds} ms)");
+            Record(name, sw.Elapsed);
         }
         catch (Exception ex)
         {
-            sw.Stop();
-            Failed++;
             var msg = $"{name} — {ex.GetType().Name}: {ex.Message}";
-            Failures.Add(msg);
-            Console.WriteLine($"  [FAIL] {msg}");
+            Record(name, sw.Elapsed, msg, ex.ToString());
         }
     }
 
@@ -95,4 +96,30 @@ public sealed class TestRunner
         => Run(name, () => { body(); return LuminTask.CompletedTask(); }, timeoutMs);
 
     private static async Task Consume(Func<LuminTask> body) => await body();
+
+    internal void Record(string name, TimeSpan elapsed, string? failure = null, string? details = null)
+    {
+        var result = new XElement("testcase", new XAttribute("name", name), new XAttribute("classname", _group),
+            new XAttribute("time", elapsed.TotalSeconds.ToString("F6", CultureInfo.InvariantCulture)));
+        if (failure == null)
+        {
+            Passed++;
+            Console.WriteLine($"  [PASS] {name} ({elapsed.TotalMilliseconds:F0} ms)");
+        }
+        else
+        {
+            Failed++;
+            Console.WriteLine($"  [FAIL] {failure}");
+            result.Add(new XElement("failure", new XAttribute("message", failure), details ?? failure));
+        }
+        _results.Add(result);
+    }
+
+    internal void WriteReport(string file)
+    {
+        string path = Path.GetFullPath(file);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        new XElement("testsuite", new XAttribute("name", "LuminTask"), new XAttribute("tests", _results.Count),
+            new XAttribute("failures", Failed), _results).Save(path);
+    }
 }

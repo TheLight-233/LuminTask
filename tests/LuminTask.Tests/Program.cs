@@ -11,8 +11,12 @@ public static class Program
         return await LuminTask.Run(() => a + b);
     }
     
-    public static async Task<int> Main()
+    public static async Task<int> Main(string[] args)
     {
+        if (args.Length > 2)
+            throw new ArgumentException("Usage: LuminTask.Tests [junit-path] [expected-architecture]");
+        if (args.Length == 2 && !RuntimeInformation.ProcessArchitecture.ToString().Equals(args[1], StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException($"Expected {args[1]}, found {RuntimeInformation.ProcessArchitecture}.");
         Console.WriteLine("==================== LuminTask Unit Tests ====================");
 #if DEBUG
         Console.WriteLine("Build      : DEBUG  (leak tracker active — LiveCount is meaningful)");
@@ -26,45 +30,35 @@ public static class Program
 
         var r = new TestRunner();
 
-        Console.WriteLine("[ResultStorage]");
+        r.BeginGroup("ResultStorage");
         await ResultStorageTests.RunAll(r);
         Console.WriteLine();
         
-        Console.WriteLine("[Basic]");
+        r.BeginGroup("Basic");
         await BasicTests.RunAll(r);
         Console.WriteLine();
 
-        Console.WriteLine("[Runtime 2.0]");
+        r.BeginGroup("Runtime");
         await RuntimeV2Tests.RunAll(r);
 
-        Console.WriteLine("[Combinators]");
+        r.BeginGroup("Combinators");
         await CombinatorTests.RunAll(r);
         Console.WriteLine();
 
-        Console.WriteLine("[CompletionSource]");
+        r.BeginGroup("CompletionSource");
         await CompletionSourceTests.RunAll(r);
         Console.WriteLine();
 
-        Console.WriteLine("[AsyncEx]");
+        r.BeginGroup("AsyncEx");
         await AsyncExTests.RunAll(r);
         Console.WriteLine();
 
-        Console.WriteLine("[Stress]");
+        r.BeginGroup("Stress");
         await StressTests.RunAll(r);
         Console.WriteLine();
 
-        Console.WriteLine("[Leak]");
+        r.BeginGroup("Leak");
         await LeakTests.RunAll(r);
-        Console.WriteLine();
-
-        Console.WriteLine("==============================================================");
-        Console.WriteLine($"RESULT: {r.Passed} passed, {r.Failed} failed");
-        if (r.Failures.Count > 0)
-        {
-            Console.WriteLine("Failures:");
-            foreach (var f in r.Failures)
-                Console.WriteLine("   - " + f);
-        }
 
         // Let asynchronous cleanup drain before the final leak snapshot.
         await Task.Delay(100);
@@ -77,11 +71,10 @@ public static class Program
             Console.WriteLine($"DEBUG tracker outstanding: {tracked}");
             LuminTaskLeakTracker.DumpLeaks();
         }
-        Console.WriteLine("==============================================================");
-        
-        Console.WriteLine(LuminTaskBag.GetAvailableCount());
-        
+        r.Record("All slots returned", TimeSpan.Zero, live == 0 && tracked == 0 ? null : $"Active: {live}, tracked: {tracked}");
+        if (args.Length > 0) r.WriteReport(args[0]);
 
-        return r.Failed == 0 && live == 0 && tracked == 0 ? 0 : 1;
+        Console.WriteLine($"RESULT: {r.Passed} passed, {r.Failed} failed");
+        return r.Failed == 0 ? 0 : 1;
     }
 }

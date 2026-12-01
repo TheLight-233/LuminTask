@@ -2,13 +2,14 @@ using System.Collections.Immutable;
 using LuminThread;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
 using LuminThread.Analyzer;
 
 namespace LuminTaskAnalyzerTests;
 
 /// <summary>
 /// In-memory test runner for LuminTask.Analyzer: compiles snippets with the contract
-/// generator applied and asserts the LUMxxxx diagnostics that surface.
+/// analyzer applied and asserts the LUMxxxx diagnostics that surface.
 /// </summary>
 public static class Program
 {
@@ -23,7 +24,7 @@ public static class Program
         return await LuminTask.FromResult(a + b);
     } 
         
-    public static int Main()
+    public static int Main(string[] args)
     {
         Console.WriteLine("==================== LuminTask.Analyzer Tests ====================");
         Console.WriteLine($"Runtime : {System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription}");
@@ -103,7 +104,7 @@ public static class Program
             Console.WriteLine("   - " + f);
         Console.WriteLine("==============================================================");
 
-        return s_failed == 0 ? 0 : 1;
+        return s_failed == 0 ? CodeFixTests.Run(args.SingleOrDefault()).GetAwaiter().GetResult() : 1;
     }
 
     // --------------------------------------------------------------------------------
@@ -238,7 +239,7 @@ public static class Program
         MetadataReference.CreateFromFile(typeof(LuminThread.LuminTask).Assembly.Location),
     };
 
-    private static List<(string Id, string Msg)> RunGeneratorOn(string code, bool withReference, bool checkSanity)
+    internal static List<MetadataReference> References(bool withReference)
     {
         var refs = new List<MetadataReference>();
         var tpa = (string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!;
@@ -254,22 +255,20 @@ public static class Program
         }
         if (withReference)
             refs.AddRange(s_luminTaskRefs);
+        return refs;
+    }
 
+    private static List<(string Id, string Msg)> RunAnalyzerOn(string code, bool withReference, bool checkSanity)
+    {
         var parseOptions = new CSharpParseOptions(LanguageVersion.Latest);
         var compilation = CSharpCompilation.Create(
             "ContractTest",
             new[] { CSharpSyntaxTree.ParseText(code, parseOptions) },
-            refs,
+            References(withReference),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
 
-        var driver = CSharpGeneratorDriver.Create(
-            new IIncrementalGenerator[] { new LuminTaskContractGenerator() });
-
-        driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics);
-
-        // In Roslyn 4.3.0 generator-reported diagnostics surface on the driver diagnostics
-        // out-param; later versions also propagate them into the output compilation. Read both.
-        var allDiagnostics = output.GetDiagnostics().Concat(diagnostics);
+        var allDiagnostics = compilation.WithAnalyzers(ImmutableArray.Create<DiagnosticAnalyzer>(new LuminTaskContractAnalyzer()))
+            .GetAllDiagnosticsAsync().GetAwaiter().GetResult();
 
         var lumMessages = allDiagnostics
             .Where(d => d.Id?.StartsWith("LUM", StringComparison.Ordinal) == true)
@@ -313,7 +312,7 @@ public static class Program
             : Template;
 
         string code = template.Replace("{BODY}", body);
-        var allDiagMessages = RunGeneratorOn(code, !noReference, checkSanity: !noReference);
+        var allDiagMessages = RunAnalyzerOn(code, !noReference, checkSanity: !noReference);
         var actualSet = allDiagMessages.Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
 
         var expectedSet = expected.ToHashSet(StringComparer.Ordinal);

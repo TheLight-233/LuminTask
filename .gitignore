@@ -32,3 +32,4 @@ Thumbs.db
 
 # Local build artifacts and packed packages
 artifacts/
+eng/webgl-smoke/node_modules/

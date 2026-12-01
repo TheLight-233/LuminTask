@@ -64,11 +64,11 @@ public class StateTuple<T> : IDisposable, IPooledResult, ILuminCacheNode
 
 public static class StatePool<T>
 {
-    private static readonly Type PoolType = typeof(StateTuple<T>);
+    private static readonly nint PoolKey = typeof(StateTuple<T>).TypeHandle.Value;
 
     public static StateTuple<T> Create(in T item)
     {
-        var tuple = (StateTuple<T>?)LuminTaskIdleCache.Take(PoolType) ?? new StateTuple<T>();
+        var tuple = (StateTuple<T>?)LuminTaskIdleCache.Take(PoolKey) ?? new StateTuple<T>();
         tuple.Reset();
         tuple.Item = item;
         return tuple;

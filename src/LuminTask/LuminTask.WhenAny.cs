@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using LuminThread.TaskSource;
 using LuminThread.TaskSource.Promise;
 
 namespace LuminThread;
@@ -36,7 +37,8 @@ public partial struct LuminTask
             return FromException<(int winArgumentIndex, T result)>(
                 new InvalidOperationException("At least one task is required."));
 
-        return new LuminTask<(int winArgumentIndex, T result)>(ArrayJoin<T>.Create(true, tasks.Length, tasks));
+        return new LuminTask<(int winArgumentIndex, T result)>(ArrayJoin<T>.Take()
+            .Register(LuminTaskResultBridge.Rent<(int, T)>(), null, tasks.Length, tasks));
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -46,7 +48,8 @@ public partial struct LuminTask
             return FromException<(int winArgumentIndex, T result)>(new ArgumentNullException(nameof(tasks)));
 
         if (tasks is List<LuminTask<T>> { Count: > 0 } list && list.GetType() == typeof(List<LuminTask<T>>))
-            return new LuminTask<(int winArgumentIndex, T result)>(ArrayJoin<T>.Create(true, list.Count, null, list: list));
+            return new LuminTask<(int winArgumentIndex, T result)>(ArrayJoin<T>.Take()
+                .Register(LuminTaskResultBridge.Rent<(int, T)>(), null, list.Count, null, list: list));
 
         return WhenAny(tasks as LuminTask<T>[] ?? tasks.ToArray());
     }
@@ -54,19 +57,22 @@ public partial struct LuminTask
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static LuminTask<(int winArgumentIndex, T1 result1, T2 result2)> WhenAny<T1, T2>(LuminTask<T1> task1, LuminTask<T2> task2)
     {
-        return new LuminTask<(int winArgumentIndex, T1 result1, T2 result2)>(TupleJoin<T1, T2>.Create(true, task1, task2));
+        return new LuminTask<(int winArgumentIndex, T1 result1, T2 result2)>(TupleJoin<T1, T2>.Take()
+            .Register(LuminTaskResultBridge.Rent<(int, T1, T2)>(), true, task1, task2));
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static LuminTask<(int winArgumentIndex, T1 result1, T2 result2, T3 result3)> WhenAny<T1, T2, T3>(LuminTask<T1> task1, LuminTask<T2> task2, LuminTask<T3> task3)
     {
-        return new LuminTask<(int winArgumentIndex, T1 result1, T2 result2, T3 result3)>(TupleJoin<T1, T2, T3>.Create(true, task1, task2, task3));
+        return new LuminTask<(int winArgumentIndex, T1 result1, T2 result2, T3 result3)>(TupleJoin<T1, T2, T3>.Take()
+            .Register(LuminTaskResultBridge.Rent<(int, T1, T2, T3)>(), true, task1, task2, task3));
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static LuminTask<(int winArgumentIndex, T1 result1, T2 result2, T3 result3, T4 result4)> WhenAny<T1, T2, T3, T4>(LuminTask<T1> task1, LuminTask<T2> task2, LuminTask<T3> task3, LuminTask<T4> task4)
     {
-        return new LuminTask<(int winArgumentIndex, T1 result1, T2 result2, T3 result3, T4 result4)>(TupleJoin<T1, T2, T3, T4>.Create(true, task1, task2, task3, task4));
+        return new LuminTask<(int winArgumentIndex, T1 result1, T2 result2, T3 result3, T4 result4)>(TupleJoin<T1, T2, T3, T4>.Take()
+            .Register(LuminTaskResultBridge.Rent<(int, T1, T2, T3, T4)>(), true, task1, task2, task3, task4));
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

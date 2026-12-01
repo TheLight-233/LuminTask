@@ -36,7 +36,7 @@ public partial struct LuminTask
     {
         var handle = RentSlot();
         var page = SlotStore.Find(handle, out int index)!;
-        page.Slots[index].Data = new Inline16 { First = first, Second = second };
+        page.GetSlot(index).Data = new Inline16 { First = first, Second = second };
         return handle;
     }
 

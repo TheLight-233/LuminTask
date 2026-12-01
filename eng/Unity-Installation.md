@@ -6,3 +6,5 @@
 4. To enable contract diagnostics, copy `Optional/LuminTask.Analyzer.dll`. Disable its runtime platform imports in the Inspector and assign the `RoslynAnalyzer` asset label.
 
 Use `using LuminThread;` for tasks and `using LuminThread.Unity;` for Unity adapters. Unity initializes the PlayerLoop at startup.
+
+On Unity 2022.2 or later, open **Window → LuminTask → Task Monitor** to inspect currently leased task slots in the Editor.

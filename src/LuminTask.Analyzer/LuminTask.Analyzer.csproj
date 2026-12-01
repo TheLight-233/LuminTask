@@ -8,15 +8,13 @@
         <IsRoslynComponent>true</IsRoslynComponent>
         <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
         <IncludeBuildOutput>false</IncludeBuildOutput>
-        <!-- 纯分析器包：developmentDependency 使 NuGet 还原时始终携带 analyzers 资产，
-             不会向消费方传递任何运行时依赖。
-             RS2008：发布跟踪仅适用于 DiagnosticAnalyzer，源生成器无 SupportedDiagnostics。 -->
+        <!-- developmentDependency keeps the analyzer out of consumers' runtime dependencies. -->
         <DevelopmentDependency>true</DevelopmentDependency>
         <NoWarn>$(NoWarn);RS1035;RS2008</NoWarn>
         <Version>1.0.0</Version>
-        <Description>Roslyn source generator that enforces LuminTask single-consumption contracts at compile time.</Description>
+        <Description>Roslyn analyzer that enforces LuminTask single-consumption contracts at compile time.</Description>
         <PackageId>LuminTask.Analyzer</PackageId>
-        <PackageTags>analyzer;generator;LuminTask;contract</PackageTags>
+        <PackageTags>analyzer;LuminTask;contract</PackageTags>
     </PropertyGroup>
 
     <ItemGroup>

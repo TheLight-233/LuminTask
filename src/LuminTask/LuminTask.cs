@@ -18,6 +18,9 @@ namespace LuminThread;
 [AsyncMethodBuilder(typeof(LuminTask))]
 [StructLayout(LayoutKind.Sequential)]
 public partial struct LuminTask : ICriticalNotifyCompletion
+#if !NETSTANDARD2_1
+    , ILuminTaskAwaiter
+#endif
 {
     internal LuminTaskHandle _handle;
 
@@ -167,7 +170,7 @@ public partial struct LuminTask : ICriticalNotifyCompletion
     {
         bool first = _handle == 0;
         if (first) _handle = RentSlot();
-        var runner = StateMachineBox<TStateMachine>.Bind(_handle, ref stateMachine, first);
+        var runner = StateMachineBox<TStateMachine>.Bind(_handle, ref stateMachine, first ? 2 : 0);
         try { awaiter.OnCompleted(runner.MoveNextAction); }
         finally { if (first) runner.Exit(); }
     }
@@ -180,31 +183,45 @@ public partial struct LuminTask : ICriticalNotifyCompletion
         where TAwaiter : ICriticalNotifyCompletion
         where TStateMachine : IAsyncStateMachine
     {
-        bool first = _handle == 0;
-        if (first) _handle = RentSlot();
-        var runner = StateMachineBox<TStateMachine>.Bind(_handle, ref stateMachine, first);
+        int initialOwners = 0;
+        if (_handle == 0)
+        {
+            _handle = RentSlot();
+#if NETSTANDARD2_1
+            // One shared registration path on IL2CPP, with no per-awaiter type lookup.
+            initialOwners = 2;
+#else
+            initialOwners = AwaiterLease<TAwaiter>.InitialOwners;
+#endif
+        }
+        var runner = StateMachineBox<TStateMachine>.Bind(_handle, ref stateMachine, initialOwners);
         try { awaiter.UnsafeOnCompleted(runner.MoveNextAction); }
-        finally { if (first) runner.Exit(); }
+        finally { if (initialOwners == 2) runner.Exit(); }
     }
+}
+
+[StructLayout(LayoutKind.Sequential, Pack = 4)]
+internal struct PackedTaskHandle
+{
+    internal ulong Value;
 }
 
 [AsyncMethodBuilder(typeof(LuminTask<>))]
 [StructLayout(LayoutKind.Sequential)]
 public partial struct LuminTask<T> : ICriticalNotifyCompletion
+#if !NETSTANDARD2_1
+    , ILuminTaskAwaiter
+#endif
 {
     // Keep T naturally aligned. A ulong would round even the stride of a Wasm32
     // task<int> array up to a multiple of eight. The source validates all 64 bits.
-    private uint _handleLow, _handleHigh;
+    private PackedTaskHandle _storedHandle;
     internal LuminTaskHandle _handle
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        readonly get => ((ulong)_handleHigh << 32) | _handleLow;
+        readonly get => _storedHandle.Value;
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private set
-        {
-            _handleLow = unchecked((uint)value);
-            _handleHigh = (uint)(value >> 32);
-        }
+        private set => _storedHandle.Value = value;
     }
 
     // Only meaningful on the synchronous completion path, where no slot exists at all; the builder
@@ -361,7 +378,7 @@ public partial struct LuminTask<T> : ICriticalNotifyCompletion
     {
         bool first = _handle == 0;
         if (first) _handle = LuminTaskResultBridge.Rent<T>();
-        var runner = StateMachineBox<TStateMachine>.Bind(_handle, ref stateMachine, first);
+        var runner = StateMachineBox<TStateMachine>.Bind(_handle, ref stateMachine, first ? 2 : 0);
         try { awaiter.OnCompleted(runner.MoveNextAction); }
         finally { if (first) runner.Exit(); }
     }
@@ -374,10 +391,18 @@ public partial struct LuminTask<T> : ICriticalNotifyCompletion
         where TAwaiter : ICriticalNotifyCompletion
         where TStateMachine : IAsyncStateMachine
     {
-        bool first = _handle == 0;
-        if (first) _handle = LuminTaskResultBridge.Rent<T>();
-        var runner = StateMachineBox<TStateMachine>.Bind(_handle, ref stateMachine, first);
+        int initialOwners = 0;
+        if (_handle == 0)
+        {
+            _handle = LuminTaskResultBridge.Rent<T>();
+#if NETSTANDARD2_1
+            initialOwners = 2;
+#else
+            initialOwners = AwaiterLease<TAwaiter>.InitialOwners;
+#endif
+        }
+        var runner = StateMachineBox<TStateMachine>.Bind(_handle, ref stateMachine, initialOwners);
         try { awaiter.UnsafeOnCompleted(runner.MoveNextAction); }
-        finally { if (first) runner.Exit(); }
+        finally { if (initialOwners == 2) runner.Exit(); }
     }
 }

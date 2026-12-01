@@ -1,0 +1,14 @@
+<Project>
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ApplicationId Condition="'$(ApplicationId)' == ''">org.luminthread.runtimebench</ApplicationId>
+    <ApplicationTitle>LuminTask Runtime Matrix</ApplicationTitle>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(MSBuildThisFileDirectory)../../src/LuminTask/LuminTask.csproj" />
+    <Compile Include="$(MSBuildThisFileDirectory)../LuminTask.RuntimeMatrix/Matrix*.cs" LinkBase="Matrix" />
+    <Compile Include="$(MSBuildThisFileDirectory)DeviceRun.cs" Link="DeviceRun.cs" />
+  </ItemGroup>
+</Project>

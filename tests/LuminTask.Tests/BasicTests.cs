@@ -12,17 +12,44 @@ public static class BasicTests
     {
         var slot = typeof(LuminTask).Assembly.GetType("LuminThread.Slot")!;
         var sizeOf = typeof(System.Runtime.CompilerServices.Unsafe).GetMethod("SizeOf")!;
-        Assert.Equal(24 + 4 * IntPtr.Size, (int)sizeOf.MakeGenericMethod(slot).Invoke(null, null)!);
+        Assert.Equal(2 * IntPtr.Size, (int)sizeOf.MakeGenericMethod(slot).Invoke(null, null)!);
         Assert.Equal(12, System.Runtime.CompilerServices.Unsafe.SizeOf<LuminTask<int>>());
         const ulong highGeneration = 0x1234_5678_0001_0001UL;
         Assert.True(LuminTaskSource.ToTask<int>(highGeneration).Equals(LuminTaskSource.ToTask(highGeneration)));
         Assert.False(LuminTaskSource.ToTask<int>(highGeneration).Equals(LuminTaskSource.ToTask<int>(0x0001_0001UL)));
     }
 
+    private static void OptionalSlotColumns()
+    {
+        LuminTaskSource.Trim();
+        var task = LuminTaskSource.Create(out var handle);
+        var hot = LuminTaskSource.GetStorageStatistics();
+        var result = LuminTaskSource.Create<object>(out var resultHandle);
+        var value = new object();
+        LuminTaskSource.SetResult(resultHandle, value);
+        var withPayload = LuminTaskSource.GetStorageStatistics();
+        object? observed = null;
+        task.SourceOnCompleted(state => observed = state, value);
+        var withContinuation = LuminTaskSource.GetStorageStatistics();
+        LuminTaskSource.SetResult(handle);
+        task.GetResult();
+        var taken = result.GetResult();
+        LuminTaskSource.Trim();
+
+        Assert.True(ReferenceEquals(value, observed));
+        Assert.True(ReferenceEquals(value, taken));
+        Assert.Equal(32, hot.BackedSlots);
+        Assert.Equal((long)hot.BackedSlots * (24 + 3 * IntPtr.Size), hot.SlotArrayBytes);
+        Assert.Equal(hot.SlotArrayBytes, withPayload.SlotArrayBytes);
+        Assert.Equal((long)hot.BackedSlots * IntPtr.Size, withContinuation.SlotArrayBytes - withPayload.SlotArrayBytes);
+        Assert.Equal(0L, LuminTaskSource.GetStorageStatistics().SlotArrayBytes);
+    }
+
     public static async Task RunAll(TestRunner r)
     {
         await r.Run("FromResult returns value", FromResultReturnsValue);
         await r.Run("item layout stays tight", ItemLayoutStaysTight);
+        await r.Run("slot pages allocate optional columns on demand", OptionalSlotColumns);
         await r.Run("CompletedTask completes", CompletedTaskCompletes);
         await r.Run("FromException throws on await", FromExceptionThrows);
         await r.Run("CanceledTask throws OperationCanceledException", CanceledTaskThrows);

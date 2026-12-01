@@ -12,6 +12,12 @@
 | Storage | Idle objects and the type index share the 64 KiB default budget. Live slots and scheduler arrays are tracked separately. Trim releases idle pages, cache entries and idle scheduler storage. |
 | Dependencies | Core and AsyncEx use managed assemblies with `ref` and `Unsafe`. Unity owns engine objects, subscriptions and scheduling. |
 
+The Unity adapter samples slot demand during normal gameplay. Maintenance releases an empty page after two unchanged observations, keeps the current rental page and at least 32 free slots, and preserves detached-page generations in the directory. Maintenance reuses the current directory. Demand that rises above the retained capacity rents new pages. `Trim()` also clears idle objects and scheduler buffers at an explicit memory boundary.
+
+Each page embeds a contiguous column of control words and uses a bitmap to track free offsets. Inline data, payload, continuation state and producer share a compact body per slot. A page allocates the separate stateful-callback column on first use and releases it with the page. `SlotArrayBytes` includes the embedded control column and the allocated backing array payloads.
+
+`CopyActiveSlots` reads the control column into caller-owned storage while the allocator gate stabilizes lease identities. It reads each slot's state independently, since publication continues on the slot's own gate. The Unity Editor monitor samples through this API. Task allocation, completion and consumption require no recording work for the monitor.
+
 ## Change constraints
 
 1. Preserve slot generation, single consumption, exception identity and the cancellation token when optimizing an operation.

@@ -1,4 +1,3 @@
-using System;
 using System.Runtime.CompilerServices;
 using System.Threading;
 
@@ -6,16 +5,18 @@ namespace LuminThread.Utility;
 
 // Short non-recursive critical sections in the slot allocator and idle cache.
 // Keep the contended yielding path out of the single-threaded player loop.
-internal sealed class StorageGate : IDisposable
+// Keep each gate in a mutable field so Enter and Exit address the same word.
+internal struct StorageGate
 {
     private int _held;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal StorageGate Enter()
+    internal void Enter()
     {
         if (Interlocked.CompareExchange(ref _held, 1, 0) != 0) Wait();
-        return this;
     }
+
+    internal bool TryEnter() => Interlocked.CompareExchange(ref _held, 1, 0) == 0;
 
     private void Wait()
     {
@@ -25,5 +26,5 @@ internal sealed class StorageGate : IDisposable
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void Dispose() => Volatile.Write(ref _held, 0);
+    internal void Exit() => Volatile.Write(ref _held, 0);
 }

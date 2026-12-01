@@ -19,6 +19,7 @@ public static class ResultStorageTests
         await runner.Run("page allocator preserves exclusive ownership under contention", ConcurrentRentalAndTrim);
         await runner.Run("page allocator reaches its full 16-bit capacity", FullCapacity);
         await runner.Run("trimming an idle source drops every page without reviving handles", TrimDirectory);
+        await runner.Run("host maintenance reclaims only cold empty slot pages", ReclaimColdPages);
         await runner.Run("exhausted generations retire without leaks or stale aliases", RetiredGeneration);
         await runner.Run("pending and duplicate consumption are rejected", ConsumeRequiresTerminalState);
         await runner.Run("shared cache respects the global byte cap", StatePoolBound);
@@ -240,6 +241,15 @@ public static class ResultStorageTests
                 seen[id] = true;
             }
             Assert.Equal(0, LuminTaskBag.GetAvailableCount());
+            Assert.True(seen[short.MaxValue - 1]);
+            ulong generation = handles[^1] & ~0xFFFFUL;
+            foreach (ushort invalid in new ushort[] { 0, 0x8000, 0xFFFF })
+            {
+                ulong malformed = generation | invalid;
+                Assert.False(LuminTaskSource.SetResult(malformed));
+                try { LuminTaskSource.ToTask(malformed).GetResult(); Assert.Fail("invalid slot index"); }
+                catch (InvalidOperationException) { }
+            }
             try { LuminTaskSource.Rent(out _); Assert.Fail("expected capacity failure"); }
             catch (InvalidOperationException) { }
         }
@@ -277,6 +287,61 @@ public static class ResultStorageTests
         }
     }
 
+    private static void ReclaimColdPages()
+    {
+        static void Rent(ulong[] handles)
+        {
+            for (int i = 0; i < handles.Length; i++) LuminTaskSource.Rent(out handles[i]);
+        }
+
+        static void Consume(ulong[] handles)
+        {
+            foreach (ulong handle in handles)
+            {
+                Assert.True(LuminTaskSource.SetResult(handle));
+                LuminTaskSource.ToTask(handle).GetResult();
+            }
+        }
+
+        LuminTaskSource.Trim();
+        var stale = new ulong[96];
+        var current = new ulong[stale.Length];
+        Rent(stale);
+        Consume(stale);
+        MaintenanceProbe.Sample();
+        Assert.Equal(96, LuminTaskBag.Capacity);
+
+        Rent(current);
+        Consume(current);
+        MaintenanceProbe.Sample();
+        Assert.Equal(96, LuminTaskBag.Capacity);
+
+        var held = LuminTaskSource.Create(out ulong handle);
+        try
+        {
+            MaintenanceProbe.Sample();
+            Assert.Equal(1, LuminTaskBag.GetLiveCount());
+            Assert.Equal(64, LuminTaskBag.Capacity);
+        }
+        finally
+        {
+            Assert.True(LuminTaskSource.SetResult(handle));
+            held.GetResult();
+        }
+        MaintenanceProbe.Sample();
+        Assert.Equal(32, LuminTaskBag.Capacity);
+
+        Rent(current);
+        foreach (ulong old in stale) Assert.False(LuminTaskSource.SetResult(old));
+        Consume(current);
+        Assert.Equal(0, LuminTaskBag.GetLiveCount());
+    }
+
+    private sealed class MaintenanceProbe : ManagedPlayerLoop
+    {
+        internal static void Sample() => ReclaimIdleSlotPages();
+    }
+
     private static void RetiredGeneration()
     {
         LuminTaskSource.Trim();
@@ -287,12 +352,14 @@ public static class ResultStorageTests
         var store = typeof(LuminTask).Assembly.GetType("LuminThread.SlotStore")!;
         var directory = (Array)store.GetField("_directory", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
         var entry = directory.GetValue(0)!;
-        entry.GetType().GetField("Generation", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(entry, (1L << 48) - 2);
-        directory.SetValue(entry, 0);
+        var page = entry.GetType().GetField("Page", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(entry)!;
+        var baseHandle = page.GetType().GetField("BaseHandle", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        baseHandle.SetValue(page, (((1UL << 48) - 2) << 16) | ((ulong)baseHandle.GetValue(page)! & 0xFFFF));
         var task = LuminTaskSource.Create(out var last);
         Assert.Equal((1UL << 48) - 1, last >> 16);
         LuminTaskSource.SetResult(last);
         task.GetResult();
+        LuminTaskSource.Trim(); // The retired page number must survive detaching its storage.
         var next = LuminTaskSource.Create(out var fresh);
         Assert.True((ushort)fresh > pageSize);
         Assert.False(LuminTaskSource.SetResult(last));

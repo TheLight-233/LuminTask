@@ -1,0 +1,918 @@
+// The historical IL2CPP business graph. run.ps1 supplies the task family.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Threading;
+using UnityEngine;
+// TASK_USING
+
+namespace LuminBench
+{
+    public static class Workload
+    {
+        public const int ExpectedScore = 27;
+        private const int ExpectedResumes = 176;
+        private static bool s_running;
+
+        public static int Run()
+        {
+            if (s_running || BusinessPump.HasPending)
+                throw new InvalidOperationException("The campaign already has pending work.");
+
+            var previousContext = SynchronizationContext.Current;
+            s_running = true;
+            try
+            {
+                SynchronizationContext.SetSynchronizationContext(null);
+                var awaiter = RunCampaignAsync().GetAwaiter();
+                if (awaiter.IsCompleted)
+                    throw new InvalidOperationException("The campaign did not suspend.");
+                int resumes = BusinessPump.Drain(ExpectedResumes);
+                if (!awaiter.IsCompleted)
+                    throw new InvalidOperationException("The campaign did not drain.");
+                int score = awaiter.GetResult();
+                if (resumes != ExpectedResumes)
+                    throw new InvalidOperationException($"Campaign resumed {resumes} times. Expected {ExpectedResumes}.");
+                if (score != ExpectedScore)
+                    throw new InvalidOperationException($"Campaign score {score} differed from {ExpectedScore}.");
+                return score;
+            }
+            finally
+            {
+                SynchronizationContext.SetSynchronizationContext(previousContext);
+                s_running = false;
+            }
+        }
+
+        private static async CampaignTask<int> RunCampaignAsync()
+        {
+            await PipelineAsync(3, true, default);
+            int fanout = await GenericFanoutAsync(default);
+            if (fanout < 0 || fanout > 127)
+                throw new InvalidOperationException("The generic fan-out returned an invalid result.");
+            return s_catalogScore;
+        }
+
+        private static async CampaignTask PipelineAsync(int iteration, bool suspend, CancellationToken cancellationToken)
+        {
+            await YieldStageAsync(cancellationToken);
+
+            var config = await LoadConfigAsync(iteration, suspend, cancellationToken);
+            var count = await CountEntitiesAsync(iteration, suspend, cancellationToken);
+            var ticks = await ElapsedTicksAsync(count, suspend, cancellationToken);
+            var weight = await SampleWeightAsync(ticks, suspend, cancellationToken);
+            var ratio = await SampleRatioAsync(weight, suspend, cancellationToken);
+            var flag = await CheckFlagAsync(ratio, suspend, cancellationToken);
+            var name = await BuildNameAsync(count, suspend, cancellationToken);
+            var kind = await ClassifyAsync(count, suspend, cancellationToken);
+            var payload = await LoadPayloadAsync(count, suspend, cancellationToken);
+            var frame = await BuildFrameAsync(iteration, suspend, cancellationToken);
+
+            var small = await QuerySmallAsync(count, suspend, cancellationToken);
+            var wide = await QueryWideAsync(ticks, suspend, cancellationToken);
+            var reference = await QueryRefAsync(count, suspend, cancellationToken);
+            var optionalCount = await TryCountAsync(count, suspend, cancellationToken);
+            var optionalKind = await TryClassifyAsync(count, suspend, cancellationToken);
+            var optionalSmall = await TryQuerySmallAsync(count, suspend, cancellationToken);
+
+            var uv = await SampleUvAsync(count, suspend, cancellationToken);
+            var position = await SamplePositionAsync(count, suspend, cancellationToken);
+            var plane = await SamplePlaneAsync(count, suspend, cancellationToken);
+            var rotation = await SampleRotationAsync(count, suspend, cancellationToken);
+            var color = await SampleColorAsync(count, suspend, cancellationToken);
+            var rect = await SampleRectAsync(count, suspend, cancellationToken);
+            var bounds = await SampleBoundsAsync(count, suspend, cancellationToken);
+            var matrix = await SampleMatrixAsync(count, suspend, cancellationToken);
+
+            var stamp = await TimestampAsync(count, suspend, cancellationToken);
+            var duration = await DurationAsync(count, suspend, cancellationToken);
+            var token = await TokenAsync(count, suspend, cancellationToken);
+
+            var nextByte = await NextByteAsync(count, suspend, cancellationToken);
+            var nextShort = await NextShortAsync(count, suspend, cancellationToken);
+            var nextUnsigned = await NextUnsignedAsync(count, suspend, cancellationToken);
+            var nextStamp = await NextStampAsync(count, suspend, cancellationToken);
+            var quota = await QuotaAsync(count, suspend, cancellationToken);
+            var depth1 = await NestedDepth1Async(3, suspend, cancellationToken);
+            var depth2 = await NestedDepth2Async(3, suspend, cancellationToken);
+            var depth3 = await NestedDepth3Async(3, suspend, cancellationToken);
+            var depth4 = await NestedDepth4Async(3, suspend, cancellationToken);
+            s_sink ^= nextByte ^ nextShort ^ (int)nextUnsigned ^ (int)nextStamp ^ (int)quota;
+            s_sink ^= depth1 + depth2.Id + depth3.Id + depth4.Count;
+
+            var ids = await CollectIdsAsync(count, suspend, cancellationToken);
+            var names = await CollectNamesAsync(count, suspend, cancellationToken);
+            var blob = await CollectBlobAsync(count, suspend, cancellationToken);
+            var list = await CollectListAsync(count, suspend, cancellationToken);
+            var nameList = await CollectNameListAsync(count, suspend, cancellationToken);
+            var smallList = await CollectSmallListAsync(count, suspend, cancellationToken);
+            var weights = await CollectWeightsAsync(count, suspend, cancellationToken);
+            var payloadMap = await CollectPayloadMapAsync(count, suspend, cancellationToken);
+            var set = await CollectSetAsync(count, suspend, cancellationToken);
+            var queue = await CollectQueueAsync(count, suspend, cancellationToken);
+            var pair = await CollectPairAsync(count, suspend, cancellationToken);
+            var payloads = await LoadPayloadArrayAsync(count, suspend, cancellationToken);
+            var tuple = await CollectTupleAsync(count, suspend, cancellationToken);
+            var wideTuple = await CollectWideTupleAsync(count, suspend, cancellationToken);
+            var mixedTuple = await CollectMixedTupleAsync(count, suspend, cancellationToken);
+            var boxed = await BoxedResultAsync(count, suspend, cancellationToken);
+            var validation = await ValidateAsync(count, suspend, cancellationToken);
+
+            var wrappedInt = await WrapAsync(count, suspend, cancellationToken);
+            var wrappedLong = await WrapAsync((long)count, suspend, cancellationToken);
+            var wrappedFloat = await WrapAsync(count * 0.5f, suspend, cancellationToken);
+            var wrappedDouble = await WrapAsync(count * 0.25, suspend, cancellationToken);
+            var wrappedBool = await WrapAsync(flag, suspend, cancellationToken);
+            var wrappedString = await WrapAsync(name, suspend, cancellationToken);
+            var wrappedVector = await WrapAsync(position, suspend, cancellationToken);
+            var wrappedSmall = await WrapAsync(small, suspend, cancellationToken);
+            var wrappedWide = await WrapAsync(wide, suspend, cancellationToken);
+            var wrappedRef = await WrapAsync(reference, suspend, cancellationToken);
+            var wrappedPayload = await WrapAsync(payload, suspend, cancellationToken);
+            var wrappedFrame = await WrapAsync(frame, suspend, cancellationToken);
+            var wrappedConfig = await WrapAsync(config, suspend, cancellationToken);
+            var wrappedKind = await WrapAsync(kind, suspend, cancellationToken);
+            var wrappedOptional = await WrapAsync(optionalCount, suspend, cancellationToken);
+            var wrappedToken = await WrapAsync(token, suspend, cancellationToken);
+            var wrappedStamp = await WrapAsync(stamp, suspend, cancellationToken);
+            var wrappedDuration = await WrapAsync(duration, suspend, cancellationToken);
+            var wrappedIds = await WrapAsync(ids, suspend, cancellationToken);
+            var wrappedList = await WrapAsync(list, suspend, cancellationToken);
+            var wrappedWeights = await WrapAsync(weights, suspend, cancellationToken);
+
+            var gatheredInts = await GatherAsync(iteration, 4, suspend, cancellationToken);
+            var gatheredLongs = await GatherAsync((long)ticks, 4, suspend, cancellationToken);
+            var gatheredFloats = await GatherAsync(weight, 4, suspend, cancellationToken);
+            var gatheredStrings = await GatherAsync(name, 4, suspend, cancellationToken);
+            var gatheredSmalls = await GatherAsync(small, 4, suspend, cancellationToken);
+            var gatheredPayloads = await GatherAsync(payload, 4, suspend, cancellationToken);
+            var gatheredVectors = await GatherAsync(position, 4, suspend, cancellationToken);
+
+            var pairedInt = await PairAsync(count, suspend, cancellationToken);
+            var pairedString = await PairAsync(name, suspend, cancellationToken);
+            var pairedSmall = await PairAsync(small, suspend, cancellationToken);
+
+            await ApplyAsync(count, suspend, cancellationToken);
+            await ApplyAsync(name, suspend, cancellationToken);
+            await ApplyAsync(small, suspend, cancellationToken);
+            await ApplyAsync(payload, suspend, cancellationToken);
+
+            // Breadth pass: the same three generic methods re-instantiated for every shape above, so
+            // the metadata cost of one generic async method over many type arguments shows up here.
+            Sink(await WrapAsync(uv, suspend, cancellationToken));
+            Sink(await WrapAsync(plane, suspend, cancellationToken));
+            Sink(await WrapAsync(rotation, suspend, cancellationToken));
+            Sink(await WrapAsync(color, suspend, cancellationToken));
+            Sink(await WrapAsync(rect, suspend, cancellationToken));
+            Sink(await WrapAsync(bounds, suspend, cancellationToken));
+            Sink(await WrapAsync(matrix, suspend, cancellationToken));
+            Sink(await WrapAsync(nextByte, suspend, cancellationToken));
+            Sink(await WrapAsync(nextShort, suspend, cancellationToken));
+            Sink(await WrapAsync(nextUnsigned, suspend, cancellationToken));
+            Sink(await WrapAsync(nextStamp, suspend, cancellationToken));
+            Sink(await WrapAsync(quota, suspend, cancellationToken));
+            Sink(await WrapAsync(optionalKind, suspend, cancellationToken));
+            Sink(await WrapAsync(optionalSmall, suspend, cancellationToken));
+            Sink(await WrapAsync(payloadMap, suspend, cancellationToken));
+            Sink(await WrapAsync(set, suspend, cancellationToken));
+            Sink(await WrapAsync(queue, suspend, cancellationToken));
+            Sink(await WrapAsync(pair, suspend, cancellationToken));
+            Sink(await WrapAsync(tuple, suspend, cancellationToken));
+            Sink(await WrapAsync(wideTuple, suspend, cancellationToken));
+            Sink(await WrapAsync(mixedTuple, suspend, cancellationToken));
+            Sink(await WrapAsync(boxed, suspend, cancellationToken));
+            Sink(await WrapAsync(validation, suspend, cancellationToken));
+            Sink(await WrapAsync(nameList, suspend, cancellationToken));
+            Sink(await WrapAsync(smallList, suspend, cancellationToken));
+            Sink(await WrapAsync(payloads, suspend, cancellationToken));
+
+            Sink(await GatherAsync(uv, 3, suspend, cancellationToken));
+            Sink(await GatherAsync(true, 3, suspend, cancellationToken));
+            Sink(await GatherAsync(wide, 3, suspend, cancellationToken));
+            Sink(await GatherAsync(reference, 3, suspend, cancellationToken));
+            Sink(await GatherAsync(token, 3, suspend, cancellationToken));
+
+            Sink(await PairAsync(uv, suspend, cancellationToken));
+            Sink(await PairAsync(kind, suspend, cancellationToken));
+            Sink(await PairAsync(optionalCount, suspend, cancellationToken));
+
+            // Concurrency: every operation is started before the first join, so the library has to keep
+            // a large batch of continuations alive at the same time instead of one at a time.
+            var pendingInts = new CampaignTask<int>[16];
+            for (var i = 0; i < pendingInts.Length; i++)
+            {
+                pendingInts[i] = CountEntitiesAsync(iteration + i, true, cancellationToken);
+            }
+
+            var pendingSmalls = new CampaignTask<BenchSmall>[8];
+            for (var i = 0; i < pendingSmalls.Length; i++)
+            {
+                pendingSmalls[i] = QuerySmallAsync(iteration + i, true, cancellationToken);
+            }
+
+            var pendingPayloads = new CampaignTask<BenchPayload>[8];
+            for (var i = 0; i < pendingPayloads.Length; i++)
+            {
+                pendingPayloads[i] = LoadPayloadAsync(iteration + i, true, cancellationToken);
+            }
+
+            var pendingNames = new CampaignTask<string>[8];
+            for (var i = 0; i < pendingNames.Length; i++)
+            {
+                pendingNames[i] = BuildNameAsync(iteration + i, true, cancellationToken);
+            }
+
+            var joinedInts = await Joins.All(pendingInts);
+            var joinedSmalls = await Joins.All(pendingSmalls);
+            var joinedPayloads = await Joins.All(pendingPayloads);
+            var joinedNames = await Joins.All(pendingNames);
+
+            var triple = await Joins.All(
+                CountEntitiesAsync(iteration, true, cancellationToken),
+                ElapsedTicksAsync(iteration + 1, true, cancellationToken),
+                LoadPayloadAsync(iteration + 2, true, cancellationToken));
+
+            var quad = await Joins.All(
+                CountEntitiesAsync(iteration + 3, true, cancellationToken),
+                SampleWeightAsync(iteration + 4, true, cancellationToken),
+                SampleRatioAsync(iteration + 5, true, cancellationToken),
+                CheckFlagAsync(iteration + 6, true, cancellationToken));
+
+            s_sink ^= joinedInts.Length ^ joinedSmalls.Length ^ joinedPayloads.Length ^ joinedNames.Length;
+            s_sink ^= joinedSmalls[0].Id ^ joinedPayloads[0].Id ^ joinedNames[0].Length;
+            s_sink ^= triple.Item1 ^ (int)triple.Item2 ^ triple.Item3.Id;
+            s_sink ^= quad.Item1 ^ (int)quad.Item2 ^ (int)quad.Item3 ^ (quad.Item4 ? 1 : 0);
+
+            var combined = await CombineStageAsync(iteration, cancellationToken);
+            await FrameStageAsync(cancellationToken);
+
+            Consume(iteration, count, ticks, weight, ratio, flag, kind, small, wide, optionalKind, optionalSmall,
+                uv, position, plane, rotation, color, rect, bounds, matrix, stamp, duration, ids, names, blob, nameList,
+                smallList, payloadMap, set, queue, pair, payloads, tuple, wideTuple, mixedTuple, boxed, validation,
+                wrappedInt, wrappedLong, wrappedFloat, wrappedDouble, wrappedBool, wrappedString, wrappedVector,
+                wrappedSmall, wrappedWide, wrappedRef, wrappedPayload, wrappedFrame, wrappedConfig, wrappedKind,
+                wrappedOptional, wrappedToken, wrappedStamp, wrappedDuration, wrappedIds, wrappedList, wrappedWeights,
+                gatheredInts, gatheredLongs, gatheredFloats, gatheredStrings, gatheredSmalls, gatheredPayloads,
+                gatheredVectors, pairedInt, pairedString, pairedSmall, combined, weights, name);
+            // Count the completed entity and equipment queries plus the frame index.
+            s_catalogScore = joinedInts.Length + joinedSmalls.Length + frame.Index;
+        }
+
+        // Keeps the compiler from proving the whole chain is dead, and gives the JIT/IL2CPP a reason
+        // to keep every result alive until the end of the frame.
+        private static int s_sink;
+        private static int s_catalogScore;
+
+        private static void Consume(
+            int iteration, int count, long ticks, float weight, double ratio, bool flag, BenchKind kind,
+            BenchSmall small, BenchWide wide, BenchKind? optionalKind, BenchSmall? optionalSmall,
+            Vector2 uv, Vector3 position, Vector4 plane, Quaternion rotation, Color color, Rect rect, Bounds bounds,
+            Matrix4x4 matrix, DateTime stamp, TimeSpan duration, int[] ids, string[] names, byte[] blob,
+            List<string> nameList, List<BenchSmall> smallList, Dictionary<int, BenchPayload> payloadMap,
+            HashSet<int> set, Queue<int> queue, KeyValuePair<int, string> pair, BenchPayload[] payloads,
+            (int, string) tuple, (int, float, bool, string) wideTuple,
+            ValueTuple<int, BenchSmall, BenchPayload> mixedTuple, object boxed, Exception validation,
+            int wrappedInt, long wrappedLong, float wrappedFloat, double wrappedDouble, bool wrappedBool,
+            string wrappedString, Vector3 wrappedVector, BenchSmall wrappedSmall, BenchWide wrappedWide,
+            BenchRefStruct wrappedRef, BenchPayload wrappedPayload, BenchFrame wrappedFrame, BenchConfig wrappedConfig,
+            BenchKind wrappedKind, int? wrappedOptional, Guid wrappedToken, DateTime wrappedStamp,
+            TimeSpan wrappedDuration, int[] wrappedIds, List<int> wrappedList,
+            Dictionary<string, int> wrappedWeights, int[] gatheredInts, long[] gatheredLongs, float[] gatheredFloats,
+            string[] gatheredStrings, BenchSmall[] gatheredSmalls, BenchPayload[] gatheredPayloads,
+            Vector3[] gatheredVectors, KeyValuePair<int, int> pairedInt, KeyValuePair<string, string> pairedString,
+            KeyValuePair<BenchSmall, BenchSmall> pairedSmall, int combined, Dictionary<string, int> weights,
+            string name)
+        {
+            s_sink ^= iteration;
+            s_sink ^= count ^ (int)ticks ^ (int)weight ^ (int)ratio;
+            s_sink ^= flag ? 1 : 0;
+            s_sink ^= (int)kind ^ (int)(optionalKind ?? BenchKind.None) ^ (optionalSmall?.Id ?? 0);
+            s_sink ^= small.Id ^ (int)wide.Ticks ^ (int)wide.Ratio;
+            s_sink ^= (int)uv.x ^ (int)position.y ^ (int)plane.z ^ (int)rotation.x;
+            s_sink ^= color.a > 0.5f ? 1 : 0;
+            s_sink ^= (int)rect.width ^ (int)bounds.size.x ^ (int)matrix.m00;
+            s_sink ^= stamp.Second ^ (int)duration.TotalSeconds ^ wrappedToken.GetHashCode();
+            s_sink ^= ids.Length ^ names.Length ^ blob.Length ^ nameList.Count ^ smallList.Count;
+            s_sink ^= payloadMap.Count ^ set.Count ^ queue.Count ^ pair.Key ^ payloads.Length;
+            s_sink ^= tuple.Item1 ^ tuple.Item2.Length ^ (int)wideTuple.Item2 ^ (wideTuple.Item3 ? 1 : 0);
+            s_sink ^= mixedTuple.Item1 ^ mixedTuple.Item2.Id ^ mixedTuple.Item3.Id;
+            s_sink ^= boxed?.GetHashCode() ?? 0;
+            s_sink ^= validation?.GetType().Name.Length ?? 0;
+            s_sink ^= wrappedInt ^ (int)wrappedLong ^ (int)wrappedFloat ^ (int)wrappedDouble;
+            s_sink ^= wrappedBool ? 1 : 0;
+            s_sink ^= wrappedString.Length ^ (int)wrappedVector.x ^ wrappedSmall.Id ^ (int)wrappedWide.Ratio;
+            s_sink ^= wrappedRef.Items.Count ^ wrappedPayload.Id ^ wrappedFrame.Index ^ wrappedConfig.Stages.Length;
+            s_sink ^= (int)wrappedKind ^ (wrappedOptional ?? 0) ^ wrappedStamp.Second ^ (int)wrappedDuration.Ticks;
+            s_sink ^= wrappedIds.Length ^ wrappedList.Count ^ wrappedWeights.Count;
+            s_sink ^= gatheredInts.Length ^ gatheredLongs.Length ^ gatheredFloats.Length ^ gatheredStrings.Length;
+            s_sink ^= gatheredSmalls.Length ^ gatheredPayloads.Length ^ gatheredVectors.Length;
+            s_sink ^= pairedInt.Key ^ pairedString.Key.Length ^ pairedSmall.Key.Id;
+            s_sink ^= combined ^ weights.Count ^ name.Length;
+        }
+
+        // ---- primitive results ----
+
+        private static async CampaignTask<int> CountEntitiesAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return seed * 3 + 1;
+        }
+
+        private static async CampaignTask<long> ElapsedTicksAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return (long)seed * Stopwatch.Frequency / 1000L;
+        }
+
+        private static async CampaignTask<float> SampleWeightAsync(long seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return (float)(seed % 1024L) * 0.125f;
+        }
+
+        private static async CampaignTask<double> SampleRatioAsync(float seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return seed * 0.03125;
+        }
+
+        private static async CampaignTask<bool> CheckFlagAsync(double seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return seed > 1.0;
+        }
+
+        private static async CampaignTask<byte> NextByteAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return (byte)(seed & 0xFF);
+        }
+
+        private static async CampaignTask<short> NextShortAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return (short)(seed & 0x7FFF);
+        }
+
+        private static async CampaignTask<uint> NextUnsignedAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return (uint)seed * 2654435761u;
+        }
+
+        private static async CampaignTask<ulong> NextStampAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return (ulong)seed * 11400714819323198485UL;
+        }
+
+        private static async CampaignTask<decimal> QuotaAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return seed * 1.25m + 0.75m;
+        }
+
+        private static async CampaignTask<string> BuildNameAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return BenchData.Name(seed) + "-" + seed;
+        }
+
+        private static async CampaignTask<BenchKind> ClassifyAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return (BenchKind)(seed % 4);
+        }
+
+        // ---- Unity structs ----
+
+        private static async CampaignTask<Vector2> SampleUvAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return new Vector2(seed * 0.5f, seed * 0.25f);
+        }
+
+        private static async CampaignTask<Vector3> SamplePositionAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return new Vector3(seed, seed * 2f, seed * 3f);
+        }
+
+        private static async CampaignTask<Vector4> SamplePlaneAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return new Vector4(1f, 0f, -1f, seed * 0.125f);
+        }
+
+        private static async CampaignTask<Quaternion> SampleRotationAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return Quaternion.Euler(0f, seed * 7f, 0f);
+        }
+
+        private static async CampaignTask<Color> SampleColorAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return new Color((seed & 3) * 0.25f, (seed & 7) * 0.125f, 0.5f, 1f);
+        }
+
+        private static async CampaignTask<Rect> SampleRectAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return new Rect(seed, seed, 16f, 16f);
+        }
+
+        private static async CampaignTask<Bounds> SampleBoundsAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return new Bounds(Vector3.one * seed, Vector3.one * (seed + 1));
+        }
+
+        private static async CampaignTask<Matrix4x4> SampleMatrixAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return Matrix4x4.TRS(Vector3.one * seed, Quaternion.identity, Vector3.one);
+        }
+
+        // ---- BCL value types ----
+
+        private static async CampaignTask<DateTime> TimestampAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return new DateTime(2026, 1, 1).AddSeconds(seed);
+        }
+
+        private static async CampaignTask<TimeSpan> DurationAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return TimeSpan.FromMilliseconds(seed * 16.6667);
+        }
+
+        private static async CampaignTask<Guid> TokenAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return Guid.NewGuid();
+        }
+
+        // ---- custom structs / classes ----
+
+        private static async CampaignTask<BenchSmall> QuerySmallAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return new BenchSmall(seed, seed * 0.5f);
+        }
+
+        private static async CampaignTask<BenchWide> QueryWideAsync(long seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return new BenchWide(seed, seed * 0.125, new BenchSmall((int)seed, 1f), BenchKind.Heavy);
+        }
+
+        private static async CampaignTask<BenchRefStruct> QueryRefAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return new BenchRefStruct(BenchData.Name(seed), 4);
+        }
+
+        private static async CampaignTask<BenchPayload> LoadPayloadAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return BenchData.Payload(seed);
+        }
+
+        private static async CampaignTask<BenchFrame> BuildFrameAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return new BenchFrame(seed, seed * 0.016, BenchData.Payload(seed, 4));
+        }
+
+        private static async CampaignTask<BenchConfig> LoadConfigAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return new BenchConfig(BenchData.Name(seed), 6);
+        }
+
+        // ---- nullable results ----
+
+        private static async CampaignTask<int?> TryCountAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return (seed & 1) == 0 ? seed : (int?)null;
+        }
+
+        private static async CampaignTask<BenchKind?> TryClassifyAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return (seed & 1) == 0 ? BenchKind.Light : (BenchKind?)null;
+        }
+
+        private static async CampaignTask<BenchSmall?> TryQuerySmallAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return (seed & 1) == 0 ? new BenchSmall(seed, 2f) : (BenchSmall?)null;
+        }
+
+        // ---- collections ----
+
+        private static async CampaignTask<int[]> CollectIdsAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return new[] { seed, seed + 1, seed + 2, seed + 3 };
+        }
+
+        private static async CampaignTask<string[]> CollectNamesAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return new[] { BenchData.Name(seed), BenchData.Name(seed + 1), BenchData.Name(seed + 2) };
+        }
+
+        private static async CampaignTask<byte[]> CollectBlobAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return new byte[seed & 0xF];
+        }
+
+        private static async CampaignTask<List<int>> CollectListAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return new List<int>(4) { seed, seed + 1, seed + 2, seed + 3 };
+        }
+
+        private static async CampaignTask<List<string>> CollectNameListAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return new List<string>(4) { BenchData.Name(seed), BenchData.Name(seed + 1) };
+        }
+
+        private static async CampaignTask<List<BenchSmall>> CollectSmallListAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return new List<BenchSmall>(4) { new BenchSmall(seed, 1f), new BenchSmall(seed + 1, 2f) };
+        }
+
+        private static async CampaignTask<Dictionary<string, int>> CollectWeightsAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return new Dictionary<string, int>(4) { [BenchData.Name(seed)] = seed, [BenchData.Name(seed + 1)] = seed + 1 };
+        }
+
+        private static async CampaignTask<Dictionary<int, BenchPayload>> CollectPayloadMapAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return new Dictionary<int, BenchPayload>(4) { [seed] = BenchData.Payload(seed, 4) };
+        }
+
+        private static async CampaignTask<HashSet<int>> CollectSetAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return new HashSet<int> { seed, seed + 1, seed + 2 };
+        }
+
+        private static async CampaignTask<Queue<int>> CollectQueueAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            var queue = new Queue<int>(4);
+            queue.Enqueue(seed);
+            queue.Enqueue(seed + 1);
+            return queue;
+        }
+
+        private static async CampaignTask<KeyValuePair<int, string>> CollectPairAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return new KeyValuePair<int, string>(seed, BenchData.Name(seed));
+        }
+
+        private static async CampaignTask<BenchPayload[]> LoadPayloadArrayAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return new[] { BenchData.Payload(seed, 4), BenchData.Payload(seed + 1, 4) };
+        }
+
+        // ---- tuples / boxing / exceptions ----
+
+        private static async CampaignTask<(int, string)> CollectTupleAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return (seed, BenchData.Name(seed));
+        }
+
+        private static async CampaignTask<(int, float, bool, string)> CollectWideTupleAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return (seed, seed * 0.5f, (seed & 1) == 0, BenchData.Name(seed));
+        }
+
+        private static async CampaignTask<ValueTuple<int, BenchSmall, BenchPayload>> CollectMixedTupleAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return new ValueTuple<int, BenchSmall, BenchPayload>(seed, new BenchSmall(seed, 1f), BenchData.Payload(seed, 4));
+        }
+
+        private static async CampaignTask<object> BoxedResultAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return (seed & 1) == 0 ? (object)seed : BenchData.Name(seed);
+        }
+
+        private static async CampaignTask<Exception> ValidateAsync(int seed, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return seed < 0 ? new InvalidOperationException("negative seed") : null;
+        }
+
+        // ---- generic breadth: one method, many instantiations ----
+
+        private static async CampaignTask<T> WrapAsync<T>(T value, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return value;
+        }
+
+        private static async CampaignTask<T[]> GatherAsync<T>(T seed, int count, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            var items = new T[count];
+            for (var i = 0; i < count; i++)
+            {
+                items[i] = seed;
+            }
+
+            return items;
+        }
+
+        private static async CampaignTask ApplyAsync<T>(T value, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            s_sink ^= value is null ? 0 : value.GetHashCode();
+        }
+
+        private static async CampaignTask<KeyValuePair<T, T>> PairAsync<T>(T value, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return new KeyValuePair<T, T>(value, value);
+        }
+
+        private static async CampaignTask<R> SelectAsync<T, R>(T source, R mapped, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            s_sink ^= source is null ? 0 : source.GetHashCode();
+            return mapped;
+        }
+
+        private static async CampaignTask<(T1, T2)> ZipAsync<T1, T2>(T1 first, T2 second, bool suspend, CancellationToken cancellationToken)
+        {
+            if (suspend) await BusinessPump.Yield(cancellationToken);
+            return (first, second);
+        }
+
+        private static void Sink<T>(T value) => s_sink ^= value is null ? 0 : value.GetHashCode();
+
+        // ---- generic fan-out: one instantiation per distinct result type ----
+
+        // Real projects accumulate dozens of distinct async result types. Each distinct T forces the
+        // compiler (and IL2CPP) to materialise a complete copy of the async machinery, which is exactly
+        // the cost this benchmark is meant to expose.
+        private static async CampaignTask<int> GenericFanoutAsync(CancellationToken cancellationToken)
+        {
+            const bool suspend = false;
+
+            Sink(await WrapAsync((byte)11, suspend, cancellationToken));
+            Sink(await WrapAsync((sbyte)-11, suspend, cancellationToken));
+            Sink(await WrapAsync((short)12, suspend, cancellationToken));
+            Sink(await WrapAsync((ushort)13, suspend, cancellationToken));
+            Sink(await WrapAsync(14u, suspend, cancellationToken));
+            Sink(await WrapAsync(15ul, suspend, cancellationToken));
+            Sink(await WrapAsync(16m, suspend, cancellationToken));
+            Sink(await WrapAsync('g', suspend, cancellationToken));
+            Sink(await WrapAsync(System.Guid.Empty, suspend, cancellationToken));
+            Sink(await WrapAsync(System.Numerics.Vector3.UnitX, suspend, cancellationToken));
+            Sink(await WrapAsync(new Vector2Int(1, 2), suspend, cancellationToken));
+            Sink(await WrapAsync(new Vector3Int(1, 2, 3), suspend, cancellationToken));
+            Sink(await WrapAsync(new Vector4(1f, 2f, 3f, 4f), suspend, cancellationToken));
+            Sink(await WrapAsync(Quaternion.identity, suspend, cancellationToken));
+            Sink(await WrapAsync(new Color32(1, 2, 3, 4), suspend, cancellationToken));
+            Sink(await WrapAsync(new BoundsInt(0, 0, 0, 1, 1, 1), suspend, cancellationToken));
+            Sink(await WrapAsync(new RectInt(0, 0, 2, 2), suspend, cancellationToken));
+            Sink(await WrapAsync(new LayerMask(), suspend, cancellationToken));
+            Sink(await WrapAsync(new Ray(Vector3.zero, Vector3.up), suspend, cancellationToken));
+            Sink(await WrapAsync(new Ray2D(Vector2.zero, Vector2.up), suspend, cancellationToken));
+            Sink(await WrapAsync(System.Text.Encoding.UTF8, suspend, cancellationToken));
+            Sink(await WrapAsync(new System.Text.StringBuilder("fanout"), suspend, cancellationToken));
+
+            Sink(await WrapAsync(new List<byte> { 1, 2 }, suspend, cancellationToken));
+            Sink(await WrapAsync(new List<long> { 1L, 2L }, suspend, cancellationToken));
+            Sink(await WrapAsync(new List<float> { 1f }, suspend, cancellationToken));
+            Sink(await WrapAsync(new List<string> { "a" }, suspend, cancellationToken));
+            Sink(await WrapAsync(new List<Vector3> { Vector3.one }, suspend, cancellationToken));
+            Sink(await WrapAsync(new List<BenchSmall> { default }, suspend, cancellationToken));
+            Sink(await WrapAsync(new Dictionary<string, int> { { "a", 1 } }, suspend, cancellationToken));
+            Sink(await WrapAsync(new Dictionary<int, long> { { 1, 1L } }, suspend, cancellationToken));
+            Sink(await WrapAsync(new HashSet<long> { 1L }, suspend, cancellationToken));
+            Sink(await WrapAsync(new HashSet<string> { "a" }, suspend, cancellationToken));
+            Sink(await WrapAsync(new Queue<Vector3>(), suspend, cancellationToken));
+            Sink(await WrapAsync(new Queue<long>(), suspend, cancellationToken));
+            Sink(await WrapAsync(new Stack<int>(), suspend, cancellationToken));
+            Sink(await WrapAsync(new LinkedList<int>(), suspend, cancellationToken));
+            Sink(await WrapAsync(new KeyValuePair<long, string>(1L, "a"), suspend, cancellationToken));
+            Sink(await WrapAsync(new KeyValuePair<BenchSmall, bool>(default, true), suspend, cancellationToken));
+            Sink(await WrapAsync((1, "a"), suspend, cancellationToken));
+            Sink(await WrapAsync((1, 2, 3), suspend, cancellationToken));
+
+            Sink(await GatherAsync(17u, 2, suspend, cancellationToken));
+            Sink(await GatherAsync('c', 2, suspend, cancellationToken));
+            Sink(await GatherAsync(new Vector4(1f, 1f, 1f, 1f), 2, suspend, cancellationToken));
+            Sink(await PairAsync(new Color32(0, 0, 0, 0), suspend, cancellationToken));
+            Sink(await PairAsync('q', suspend, cancellationToken));
+            Sink(await PairAsync(new Vector2Int(0, 0), suspend, cancellationToken));
+            await ApplyAsync(new Vector3Int(0, 0, 0), suspend, cancellationToken);
+            await ApplyAsync(System.Guid.Empty, suspend, cancellationToken);
+            await ApplyAsync(new Color32(0, 0, 0, 0), suspend, cancellationToken);
+            await ApplyAsync(new System.Text.StringBuilder("sink"), suspend, cancellationToken);
+
+            // Nested generics: one closed type per shape, each an extra copy of the async machinery.
+            Sink(await WrapAsync(new List<List<int>> { new List<int> { 1 } }, suspend, cancellationToken));
+            Sink(await WrapAsync(new List<List<string>> { new List<string> { "a" } }, suspend, cancellationToken));
+            Sink(await WrapAsync(new List<List<BenchSmall>> { new List<BenchSmall> { default } }, suspend, cancellationToken));
+            Sink(await WrapAsync(new List<List<Vector3>> { new List<Vector3> { Vector3.one } }, suspend, cancellationToken));
+            Sink(await WrapAsync(new List<Dictionary<string, int>>(), suspend, cancellationToken));
+            Sink(await WrapAsync(new List<Dictionary<int, BenchPayload>>(), suspend, cancellationToken));
+            Sink(await WrapAsync(new List<KeyValuePair<int, string>>(), suspend, cancellationToken));
+            Sink(await WrapAsync(new Dictionary<string, List<int>>(), suspend, cancellationToken));
+            Sink(await WrapAsync(new Dictionary<int, List<BenchSmall>>(), suspend, cancellationToken));
+            Sink(await WrapAsync(new Dictionary<long, BenchPayload>(), suspend, cancellationToken));
+            Sink(await WrapAsync(new Dictionary<BenchSmall, bool>(), suspend, cancellationToken));
+            Sink(await WrapAsync(new HashSet<BenchSmall>(), suspend, cancellationToken));
+            Sink(await WrapAsync(new Queue<List<int>>(), suspend, cancellationToken));
+            Sink(await WrapAsync(new Queue<Dictionary<string, int>>(), suspend, cancellationToken));
+            Sink(await WrapAsync(new Stack<BenchPayload>(), suspend, cancellationToken));
+            Sink(await WrapAsync(new LinkedList<BenchSmall>(), suspend, cancellationToken));
+            Sink(await WrapAsync(new KeyValuePair<string, List<int>>("a", new List<int>()), suspend, cancellationToken));
+            Sink(await WrapAsync(new KeyValuePair<int, Dictionary<string, int>>(1, new Dictionary<string, int>()), suspend, cancellationToken));
+            Sink(await WrapAsync(new BenchRefStruct("fanout", 2), suspend, cancellationToken));
+            Sink(await WrapAsync(new BenchWide(1, 2, default, BenchKind.Light), suspend, cancellationToken));
+            Sink(await WrapAsync(new BenchConfig("fanout", 3), suspend, cancellationToken));
+            Sink(await WrapAsync(new BenchFrame(1, 2, BenchData.Payload(1, 2)), suspend, cancellationToken));
+
+            // Two more generic methods, each closed over fresh type arguments.
+            Sink(await SelectAsync(21, 22L, suspend, cancellationToken));
+            Sink(await SelectAsync((byte)23, (short)24, suspend, cancellationToken));
+            Sink(await SelectAsync(25u, 26.5f, suspend, cancellationToken));
+            Sink(await SelectAsync(27L, "s", suspend, cancellationToken));
+            Sink(await SelectAsync("t", new BenchSmall(1, 1f), suspend, cancellationToken));
+            Sink(await SelectAsync(new BenchSmall(2, 2f), BenchKind.Heavy, suspend, cancellationToken));
+            Sink(await SelectAsync(new Vector2Int(1, 1), new Vector3Int(2, 2, 2), suspend, cancellationToken));
+            Sink(await SelectAsync(new Color32(1, 1, 1, 1), new Ray(Vector3.zero, Vector3.up), suspend, cancellationToken));
+            Sink(await SelectAsync(new RectInt(0, 0, 1, 1), new BoundsInt(0, 0, 0, 1, 1, 1), suspend, cancellationToken));
+            Sink(await SelectAsync(BenchData.Payload(3, 2), new BenchRefStruct("sel", 2), suspend, cancellationToken));
+            Sink(await SelectAsync('x', 28.25m, suspend, cancellationToken));
+            Sink(await SelectAsync(new LayerMask(), new Ray2D(Vector2.zero, Vector2.up), suspend, cancellationToken));
+
+            Sink(await ZipAsync(31, 32L, suspend, cancellationToken));
+            Sink(await ZipAsync(33L, 34f, suspend, cancellationToken));
+            Sink(await ZipAsync("u", 35, suspend, cancellationToken));
+            Sink(await ZipAsync((byte)36, (sbyte)37, suspend, cancellationToken));
+            Sink(await ZipAsync(new BenchSmall(1, 1f), new Vector3(1f, 1f, 1f), suspend, cancellationToken));
+            Sink(await ZipAsync(new Vector2Int(1, 1), new Color32(1, 1, 1, 1), suspend, cancellationToken));
+            Sink(await ZipAsync(38.5, 39.5m, suspend, cancellationToken));
+            Sink(await ZipAsync(new BenchPayload(1, "a", 1), new BenchConfig("z", 2), suspend, cancellationToken));
+
+            // Array joins over the newer shapes exercise the batch machinery as well.
+            var smallBatch = new CampaignTask<BenchSmall>[6];
+            var payloadBatch = new CampaignTask<BenchPayload>[6];
+            var nameBatch = new CampaignTask<string>[6];
+            for (var i = 0; i < 6; i++)
+            {
+                smallBatch[i] = QuerySmallAsync(i, suspend, cancellationToken);
+                payloadBatch[i] = LoadPayloadAsync(i, suspend, cancellationToken);
+                nameBatch[i] = BuildNameAsync(i, suspend, cancellationToken);
+            }
+
+            Sink(await Joins.All(smallBatch));
+            Sink(await Joins.All(payloadBatch));
+            Sink(await Joins.All(nameBatch));
+
+            return s_sink & 0x7F;
+        }
+
+        // ---- composition ----
+
+        private static async CampaignTask<int> CombineStageAsync(int iteration, CancellationToken cancellationToken)
+        {
+            var first = CountEntitiesAsync(iteration, true, cancellationToken);
+            var second = CountEntitiesAsync(iteration + 1, true, cancellationToken);
+            var third = CountEntitiesAsync(iteration + 2, true, cancellationToken);
+            var fourth = CountEntitiesAsync(iteration + 3, true, cancellationToken);
+
+            await Joins.All(first, second, third, fourth);
+
+            var batch = Joins.All(new[]
+            {
+                CountEntitiesAsync(iteration, false, cancellationToken),
+                CountEntitiesAsync(iteration + 1, false, cancellationToken)
+            });
+            var counts = await batch;
+
+            var pair = await Joins.All(ElapsedTicksAsync(counts[0], false, cancellationToken),
+                SampleWeightAsync(counts[1], false, cancellationToken));
+
+            return counts.Length + (int)pair.Item1 + (int)pair.Item2;
+        }
+
+        private static async CampaignTask YieldStageAsync(CancellationToken cancellationToken)
+        {
+            await BusinessPump.Yield(cancellationToken);
+        }
+
+        private static async CampaignTask FrameStageAsync(CancellationToken cancellationToken)
+        {
+            await BusinessPump.Yield(cancellationToken);
+            await BusinessPump.Yield(cancellationToken);
+        }
+
+        private static async CampaignTask<int> NestedDepth1Async(int depth, bool suspend, CancellationToken cancellationToken)
+        {
+            if (depth <= 0)
+            {
+                if (suspend) await BusinessPump.Yield(cancellationToken);
+                return depth;
+            }
+
+            return await NestedDepth1Async(depth - 1, suspend, cancellationToken) + 1;
+        }
+
+        private static async CampaignTask<BenchSmall> NestedDepth2Async(int depth, bool suspend, CancellationToken cancellationToken)
+        {
+            var inner = await NestedDepth1Async(depth, suspend, cancellationToken);
+            return new BenchSmall(inner, inner * 0.5f);
+        }
+
+        private static async CampaignTask<BenchPayload> NestedDepth3Async(int depth, bool suspend, CancellationToken cancellationToken)
+        {
+            var inner = await NestedDepth2Async(depth, suspend, cancellationToken);
+            return BenchData.Payload(inner.Id, 4);
+        }
+
+        private static async CampaignTask<List<BenchSmall>> NestedDepth4Async(int depth, bool suspend, CancellationToken cancellationToken)
+        {
+            var inner = await NestedDepth3Async(depth, suspend, cancellationToken);
+            return new List<BenchSmall>(2) { new BenchSmall(inner.Id, inner.Data.Length) };
+        }
+    }
+
+    // Batch members are started by the caller before it enters the shared join.
+    internal static class Joins
+    {
+        internal static async CampaignTask<T[]> All<T>(CampaignTask<T>[] input)
+        {
+            var results = new T[input.Length];
+            for (int i = 0; i < input.Length; i++)
+                results[i] = await input[i];
+            return results;
+        }
+
+        internal static async CampaignTask<(A, B)> All<A, B>(CampaignTask<A> a, CampaignTask<B> b)
+            => (await a, await b);
+
+        internal static async CampaignTask<(A, B, C)> All<A, B, C>(CampaignTask<A> a, CampaignTask<B> b,
+            CampaignTask<C> c) => (await a, await b, await c);
+
+        internal static async CampaignTask<(A, B, C, D)> All<A, B, C, D>(CampaignTask<A> a, CampaignTask<B> b,
+            CampaignTask<C> c, CampaignTask<D> d) => (await a, await b, await c, await d);
+    }
+
+    internal static class BusinessPump
+    {
+        private static readonly Queue<Action> s_pending = new Queue<Action>();
+        internal static bool HasPending => s_pending.Count != 0;
+
+        internal readonly struct Tick : ICriticalNotifyCompletion
+        {
+            public Tick GetAwaiter() => this;
+            public bool IsCompleted => false;
+            public void GetResult() { }
+            public void OnCompleted(Action continuation) => s_pending.Enqueue(continuation);
+            public void UnsafeOnCompleted(Action continuation) => s_pending.Enqueue(continuation);
+        }
+
+        internal static Tick Yield(CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return default;
+        }
+
+        internal static int Drain(int limit)
+        {
+            int resumes = 0;
+            while (s_pending.Count != 0)
+            {
+                if (resumes == limit)
+                    throw new InvalidOperationException("The campaign exceeded its expected resume count.");
+                resumes++;
+                s_pending.Dequeue()();
+            }
+            return resumes;
+        }
+    }
+}

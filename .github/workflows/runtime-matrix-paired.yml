@@ -1,0 +1,62 @@
+name: Paired runtime benchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      baseline:
+        description: Baseline branch, tag or commit with the runtime storage API
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: ${{ matrix.host.runner }} / ${{ matrix.jit }}
+    runs-on: ${{ matrix.host.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        host:
+          - { runner: ubuntu-latest, architecture: X64 }
+          - { runner: ubuntu-24.04-arm, architecture: Arm64 }
+        jit: [FullOpts, TieredPGO]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: baseline
+          ref: ${{ inputs.baseline }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: candidate/global.json
+      - name: Alternate matching .NET 11 fixtures on this runner
+        working-directory: candidate
+        shell: pwsh
+        env:
+          JIT: ${{ matrix.jit }}
+          ARCHITECTURE: ${{ matrix.host.architecture }}
+        run: |
+          ./benchmarks/run-paired-runtime-matrix.ps1 -BaselineRoot ../baseline -ExpectedArchitecture $env:ARCHITECTURE -Jit $env:JIT
+      - name: Publish the summary
+        if: always()
+        working-directory: candidate
+        shell: pwsh
+        run: |
+          if (Test-Path artifacts/runtime-matrix-paired/report.md) {
+            Get-Content artifacts/runtime-matrix-paired/report.md >> $env:GITHUB_STEP_SUMMARY
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pairs-${{ matrix.host.architecture }}-${{ matrix.jit }}
+          path: |
+            candidate/artifacts/runtime-matrix-paired/*.json
+            candidate/artifacts/runtime-matrix-paired/*.md
+            candidate/artifacts/runtime-matrix-paired/round-*/

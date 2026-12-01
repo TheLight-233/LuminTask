@@ -36,34 +36,75 @@ internal static class LuminTaskResultBridge
     internal static bool TrySetResult<T>(ulong handle, in T value)
     {
         long kind = Layout<T>.Kind;
+#if LUMINTASK_FUZZ_COVERAGE
+        FuzzProbe.Hit(kind < LuminTaskSource.Reference ? RuntimeEdge.InlineResult :
+            kind == LuminTaskSource.Reference ? RuntimeEdge.ReferenceResult : RuntimeEdge.CellResult);
+#endif
         if (kind < LuminTaskSource.Reference)
+#if NET8_0_OR_GREATER
+            return TrySetInline(handle, in value);
+#else
             return TrySetInline(handle, kind, ref Unsafe.As<T, byte>(ref Unsafe.AsRef(in value)));
+#endif
         return TrySetManaged(handle, in value);
     }
 
+#if NET8_0_OR_GREATER
+    // The JIT lowers the result copy to constant-sized stores for a concrete T.
+    private static bool TrySetInline<T>(ulong handle, in T value)
+#else
     // Keep IL2CPP's fully shared generics out of the slot protocol for common game values.
     private static bool TrySetInline(ulong handle, long kind, ref byte value)
+#endif
     {
-        var page = LuminTaskSource.Enter(handle, out int i, out long control, pendingOnly: true);
+#if NET8_0_OR_GREATER
+        long kind = (long)Unsafe.SizeOf<T>() << LuminTaskSource.KindShift;
+#endif
+#if NET8_0_OR_GREATER
+        var slot = LuminTaskSource.EnterPending(handle, out long control);
+        if (slot.IsNull) return false;
+#else
+        var page = LuminTaskSource.EnterPending(handle, out int i, out long control);
         if (page == null) return false;
-        ref var slot = ref page.Slots[i];
+        var slot = page.GetSlot(i);
+#endif
         long prepared = control & LuminTaskSource.KindMask;
         if (prepared != 0 && prepared != kind)
         {
             Volatile.Write(ref slot.Control, control);
+#if NET8_0_OR_GREATER
+            ThrowMismatchedWrite();
+#else
             throw new InvalidOperationException("Result storage does not match T.");
+#endif
         }
+#if NET8_0_OR_GREATER
+        Unsafe.CopyBlockUnaligned(ref Unsafe.As<Inline16, byte>(ref slot.Data),
+            ref Unsafe.As<T, byte>(ref Unsafe.AsRef(in value)), (uint)Unsafe.SizeOf<T>());
+#else
         Unsafe.CopyBlockUnaligned(ref Unsafe.As<Inline16, byte>(ref slot.Data), ref value,
             (uint)(kind >> LuminTaskSource.KindShift));
+#endif
         LuminTaskSource.Publish(ref slot, handle, control | kind, LuminTaskStatus.Succeeded);
         return true;
     }
 
+#if NET8_0_OR_GREATER
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ThrowMismatchedWrite() =>
+        throw new InvalidOperationException("Result storage does not match T.");
+#endif
+
     private static bool TrySetManaged<T>(ulong handle, in T value)
     {
-        var page = LuminTaskSource.Enter(handle, out int i, out long control, pendingOnly: true);
+#if NET8_0_OR_GREATER
+        var slot = LuminTaskSource.EnterPending(handle, out long control);
+        if (slot.IsNull) return false;
+#else
+        var page = LuminTaskSource.EnterPending(handle, out int i, out long control);
         if (page == null) return false;
-        ref var slot = ref page.Slots[i];
+        var slot = page.GetSlot(i);
+#endif
         try { Store(ref slot, ref control, in value); }
         catch { Volatile.Write(ref slot.Control, control); throw; }
         LuminTaskSource.Publish(ref slot, handle, control, LuminTaskStatus.Succeeded);
@@ -85,62 +126,51 @@ internal static class LuminTaskResultBridge
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static T Read<T>(ref Slot slot)
+    private static T Read<T>(long control, ref Inline16 data, object? payload, bool consume)
     {
         long kind = Layout<T>.Kind;
-        if ((slot.Control & LuminTaskSource.KindMask) != kind)
-            throw new InvalidOperationException("Result storage does not match the requested type.");
-        if (kind == LuminTaskSource.Reference) return (T)slot.Payload!;
-        if (kind == LuminTaskSource.Cell) return ((StateTuple<T>)slot.Payload!).Item;
-        T value = default!;
-        Unsafe.CopyBlockUnaligned(ref Unsafe.As<T, byte>(ref value),
-            ref Unsafe.As<Inline16, byte>(ref slot.Data), (uint)(kind >> LuminTaskSource.KindShift));
-        return value;
+        if ((control & LuminTaskSource.KindMask) != kind)
+            ThrowMismatchedRead(control, payload, consume);
+        if (kind < LuminTaskSource.Reference)
+            return Unsafe.ReadUnaligned<T>(ref Unsafe.As<Inline16, byte>(ref data));
+        if (kind == LuminTaskSource.Reference) return (T)payload!;
+        return ReadCell<T>(payload, consume);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ThrowMismatchedRead(long control, object? payload, bool consume)
+    {
+        if (consume && (control & LuminTaskSource.KindMask) == LuminTaskSource.Cell)
+            ((IPooledResult?)payload)?.ReturnToPool();
+        throw new InvalidOperationException("Result storage does not match the requested type.");
+    }
+
+    private static T ReadCell<T>(object? payload, bool consume)
+    {
+        try { return ((StateTuple<T>)payload!).Item; }
+        finally { if (consume) ((IPooledResult?)payload)?.ReturnToPool(); }
     }
 
     internal static T Get<T>(ulong handle)
     {
-        long kind = Layout<T>.Kind;
-        if (kind >= LuminTaskSource.Reference) return GetManaged<T>(handle);
-        T value = default!;
-        GetInline(handle, kind, ref Unsafe.As<T, byte>(ref value));
-        return value;
+#if NET8_0_OR_GREATER
+        if (!RuntimeHelpers.IsReferenceOrContainsReferences<T>() && Unsafe.SizeOf<T>() <= 16 &&
+            SlotStore.TryTakeInline(handle, out T value)) return value;
+        return GetFallback<T>(handle);
     }
 
-    private static void GetInline(ulong handle, long kind, ref byte destination)
+    private static T GetFallback<T>(ulong handle)
     {
-        var page = LuminTaskSource.ClaimResult(handle, out int i, out long control);
-        ref var slot = ref page.Slots[i];
-        if ((control & LuminTaskSource.KindMask) != kind)
-        {
-            var cell = (control & LuminTaskSource.KindMask) == LuminTaskSource.Cell ? (IPooledResult?)slot.Payload : null;
-            LuminTaskSource.ReleaseResult(page, i, handle);
-            cell?.ReturnToPool();
-            throw new InvalidOperationException("Result storage does not match the requested type.");
-        }
-        Unsafe.CopyBlockUnaligned(ref destination, ref Unsafe.As<Inline16, byte>(ref slot.Data),
-            (uint)(kind >> LuminTaskSource.KindShift));
-        LuminTaskSource.ReleaseResult(page, i, handle);
-    }
-
-    private static T GetManaged<T>(ulong handle)
-    {
-        var page = LuminTaskSource.ClaimResult(handle, out int i, out long control);
-        ref var slot = ref page.Slots[i];
-        var cell = (control & LuminTaskSource.KindMask) == LuminTaskSource.Cell ? (IPooledResult?)slot.Payload : null;
-        try { return Read<T>(ref slot); }
-        finally
-        {
-            LuminTaskSource.ReleaseResult(page, i, handle);
-            cell?.ReturnToPool();
-        }
+#endif
+        long control = LuminTaskSource.TakeResult(handle, out var data, out var payload);
+        return Read<T>(control, ref data, payload, true);
     }
 
     internal static ulong RentState<T>(in T value)
     {
         ulong handle = Rent<T>();
         var page = SlotStore.Find(handle, out int i)!;
-        ref var slot = ref page.Slots[i];
+        var slot = page.GetSlot(i);
         long control = slot.Control;
         Store(ref slot, ref control, in value);
         return handle;
@@ -148,10 +178,15 @@ internal static class LuminTaskResultBridge
 
     internal static bool TryReadState<T>(ulong handle, out T value)
     {
-        var page = LuminTaskSource.Enter(handle, out int i, out long control, pendingOnly: true);
+#if NET8_0_OR_GREATER
+        var slot = LuminTaskSource.EnterPending(handle, out long control);
+        if (slot.IsNull) { value = default!; return false; }
+#else
+        var page = LuminTaskSource.EnterPending(handle, out int i, out long control);
         if (page == null) { value = default!; return false; }
-        ref var slot = ref page.Slots[i];
-        try { value = Read<T>(ref slot); return true; }
+        var slot = page.GetSlot(i);
+#endif
+        try { value = Read<T>(control, ref slot.Data, slot.Payload, false); return true; }
         finally { Volatile.Write(ref slot.Control, control); }
     }
 }

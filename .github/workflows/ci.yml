@@ -34,34 +34,31 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
-        configuration: [Release]
         include:
-          - os: ubuntu-latest
-            configuration: Debug
+          - { os: ubuntu-latest, architecture: X64, configuration: Release }
+          - { os: ubuntu-24.04-arm, architecture: Arm64, configuration: Release }
+          - { os: windows-latest, architecture: X64, configuration: Release }
+          - { os: windows-11-arm, architecture: Arm64, configuration: Release }
+          - { os: macos-15, architecture: Arm64, configuration: Release }
+          - { os: macos-26-intel, architecture: X64, configuration: Release }
+          - { os: ubuntu-latest, architecture: X64, configuration: Debug }
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: |
-            8.0.x
-            9.0.x
           global-json-file: global.json
-      - run: dotnet restore LuminTask.sln
+      - run: dotnet restore LuminTask.sln -p:NuGetAuditMode=all -p:NuGetAuditLevel=high -warnaserror:NU1903,NU1904
       - run: dotnet build LuminTask.sln -c ${{ matrix.configuration }} --no-restore
       - name: Verify runtime assembly boundaries
         run: dotnet run --project tools/LuminTask.RepositoryChecks -c ${{ matrix.configuration }} --no-build -- . ${{ matrix.configuration }}
       - name: Runtime tests
-        shell: pwsh
-        run: |
-          foreach ($tfm in 'net8.0', 'net9.0', 'net10.0') {
-            dotnet run --project tests/LuminTask.Tests -c ${{ matrix.configuration }} -f $tfm --no-build
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
+        run: dotnet run --project tests/LuminTask.Tests -c ${{ matrix.configuration }} --no-build -- artifacts/tests/runtime.xml ${{ matrix.architecture }}
       - name: Roslyn contract tests
         run: dotnet run --project tests/LuminTask.Tests.Analyzer -c ${{ matrix.configuration }} --no-build
-      - name: Benchmark correctness
-        if: matrix.configuration == 'Release'
-        run: dotnet run --project benchmarks/LuminTask.Benchmarks -c Release --no-build -- --verify
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: runtime-results-${{ matrix.os }}-${{ matrix.configuration }}
+          path: artifacts/tests/

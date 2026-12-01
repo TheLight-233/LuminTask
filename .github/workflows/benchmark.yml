@@ -26,25 +26,20 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-dotnet@v4
         with:
-          global-json-file: global.json
-      - name: Verify expected results
-        run: dotnet run --project benchmarks/LuminTask.Benchmarks -c Release -- --verify
-      - name: Run allocation and timing benchmarks
-        run: >-
-          dotnet run --project benchmarks/LuminTask.Benchmarks -c Release --no-build --
-          --filter "*.SimpleBenchmark.LuminTask_*" "*.GameplayBenchmark.*" --job short --exporters json
-      - name: Sample the suspension and scheduler paths
+          global-json-file: benchmarks/LuminTask.BusinessBenchmarks/global.json
+      - name: Verify backend scenarios and measure paired timings
         shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force artifacts | Out-Null
-          $cases = 'source-int,R1-source-suspend,R3-handle-suspend,handle-vector3,handle-quaternion,R2-chain,Yield-Lumin,sync-int'
-          dotnet run --project benchmarks/LuminTask.SuspensionBenchmarks -c Release -- 1000000 5 $cases | Tee-Object artifacts/suspension.txt
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        run: ./benchmarks/run-business.ps1 -Mode Compare
+      - name: Run backend BenchmarkDotNet suite
+        working-directory: benchmarks/LuminTask.BusinessBenchmarks
+        run: >-
+          dotnet run -c Release --no-build --
+          --filter "*BusinessBenchmark*" --job short --exporters json
+          --artifacts ../../artifacts/business/bdn
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: benchmarks-${{ matrix.os }}-${{ github.sha }}
           path: |
-            BenchmarkDotNet.Artifacts/
-            artifacts/suspension.txt
+            artifacts/business/
           if-no-files-found: error

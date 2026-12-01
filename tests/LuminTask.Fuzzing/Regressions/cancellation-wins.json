@@ -1,0 +1,65 @@
+{
+  "Seed": 92773,
+  "Iteration": 2,
+  "Runtime": ".NET 11.0.0, X64, Microsoft Windows 10.0.26200, Release",
+  "Plan": {
+    "Version": 1,
+    "Value": 2,
+    "Layout": 2,
+    "Fault": false,
+    "Order": [
+      1,
+      2,
+      3,
+      0,
+      2,
+      1,
+      3,
+      0
+    ],
+    "ParallelAt": -1
+  },
+  "Winner": "cancel",
+  "Trace": [
+    "result:start",
+    "trim:start",
+    "alternate:start",
+    "awaiter:start",
+    "alternate:published",
+    "awaiter:callback",
+    "awaiter:replacement",
+    "awaiter:returned",
+    "trim:returned",
+    "result:returned",
+    "awaiter:done",
+    "alternate:done",
+    "trim:done",
+    "result:done"
+  ],
+  "Edges": [
+    [
+      "MissingPage",
+      "CellResult"
+    ],
+    [
+      "PublishCancellation",
+      "PublishWithoutContinuation"
+    ],
+    [
+      "TerminalSlot",
+      "StaleGeneration",
+      "RegisterTerminal",
+      "PublishResult",
+      "PublishWithoutContinuation",
+      "CellResult"
+    ],
+    [
+      "TrimEmptyPage"
+    ],
+    [
+      "MissingPage",
+      "CellResult"
+    ]
+  ],
+  "Error": null
+}

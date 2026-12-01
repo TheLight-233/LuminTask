@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using LuminThread.Interface;
+using LuminThread.TaskSource;
 using LuminThread.TaskSource.Promise;
 
 namespace LuminThread;
@@ -39,7 +40,7 @@ public partial struct LuminTask
             return LuminTask<T[]>.FromResult([]);
         }
 
-        return new LuminTask<T[]>(ArrayJoin<T>.Create(false, tasks.Length, tasks));
+        return new LuminTask<T[]>(ArrayJoin<T>.CreateAll(tasks.Length, tasks));
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -49,7 +50,7 @@ public partial struct LuminTask
             return LuminTask<T[]>.FromResult([]);
 
         if (tasks is List<LuminTask<T>> { Count: > 0 } list && list.GetType() == typeof(List<LuminTask<T>>))
-            return new LuminTask<T[]>(ArrayJoin<T>.Create(false, list.Count, null, list: list));
+            return new LuminTask<T[]>(ArrayJoin<T>.CreateAll(list.Count, null, list: list));
 
         return WhenAll(tasks as LuminTask<T>[] ?? tasks.ToArray());
     }
@@ -62,7 +63,8 @@ public partial struct LuminTask
             return new LuminTask<(T1, T2)>((task1.GetAwaiter().GetResult(), task2.GetAwaiter().GetResult()));
         }
 
-        return new LuminTask<(T1, T2)>(TupleJoin<T1, T2>.Create(false, task1, task2));
+        return new LuminTask<(T1, T2)>(TupleJoin<T1, T2>.Take()
+            .Register(LuminTaskResultBridge.Rent<(T1, T2)>(), false, task1, task2));
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -73,7 +75,8 @@ public partial struct LuminTask
             return new LuminTask<(T1, T2, T3)>((task1.GetAwaiter().GetResult(), task2.GetAwaiter().GetResult(), task3.GetAwaiter().GetResult()));
         }
 
-        return new LuminTask<(T1, T2, T3)>(TupleJoin<T1, T2, T3>.Create(false, task1, task2, task3));
+        return new LuminTask<(T1, T2, T3)>(TupleJoin<T1, T2, T3>.Take()
+            .Register(LuminTaskResultBridge.Rent<(T1, T2, T3)>(), false, task1, task2, task3));
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -84,7 +87,8 @@ public partial struct LuminTask
             return new LuminTask<(T1, T2, T3, T4)>((task1.GetAwaiter().GetResult(), task2.GetAwaiter().GetResult(), task3.GetAwaiter().GetResult(), task4.GetAwaiter().GetResult()));
         }
 
-        return new LuminTask<(T1, T2, T3, T4)>(TupleJoin<T1, T2, T3, T4>.Create(false, task1, task2, task3, task4));
+        return new LuminTask<(T1, T2, T3, T4)>(TupleJoin<T1, T2, T3, T4>.Take()
+            .Register(LuminTaskResultBridge.Rent<(T1, T2, T3, T4)>(), false, task1, task2, task3, task4));
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

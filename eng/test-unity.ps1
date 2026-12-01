@@ -3,7 +3,9 @@ param(
     [Parameter(Mandatory)][string]$UnityEditor,
     [Parameter(Mandatory)][string]$Archive,
     [string]$Output = 'artifacts/unity-smoke',
-    [switch]$TextMeshPro
+    [switch]$TextMeshPro,
+    [switch]$WebGL,
+    [string]$Browser
 )
 
 $ErrorActionPreference = 'Stop'
@@ -48,6 +50,16 @@ function Invoke-HiddenProcess($executable, [string[]]$arguments, [int]$timeoutSe
 $player = Join-Path $outputPath 'Player/Smoke.exe'
 $buildLog = Join-Path $outputPath 'build.log'
 $playerLog = Join-Path $outputPath 'player.log'
+if ($WebGL) {
+    Invoke-HiddenProcess $UnityEditor @('-batchmode','-nographics','-quit','-projectPath',$project,
+        '-buildTarget','WebGL','-executeMethod','SmokeBuild.RunWebGL','-logFile',$buildLog) 1500
+    $driver = Join-Path $PSScriptRoot 'webgl-smoke/run.mjs'
+    $arguments = @($driver, (Join-Path $project 'build/webgl'), $playerLog)
+    if ($Browser) { $arguments += (Resolve-Path -LiteralPath $Browser).Path }
+    Invoke-HiddenProcess (Get-Command node).Source $arguments 150
+    Write-Host "Unity WebGL package smoke passed. Logs are in $outputPath."
+    return
+}
 Invoke-HiddenProcess $UnityEditor @('-batchmode','-nographics','-quit','-projectPath',$project,
     '-buildTarget','StandaloneWindows64','-executeMethod','SmokeBuild.Run','-luminPlayer',$player,'-logFile',$buildLog) 1200
 Invoke-HiddenProcess $player @('-batchmode','-nographics','-logFile',$playerLog) 90

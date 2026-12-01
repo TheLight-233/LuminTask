@@ -170,25 +170,32 @@ internal sealed class ArrayJoin<T> : CombinerNode
     protected override int Charge => 104 + Unsafe.SizeOf<T>();
     protected override void Clear() { _winner = default!; _results = null; }
 
-    internal static ulong Create(bool any, int count, LuminTask<T>[]? tasks, List<LuminTask<T>>? list = null)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static ArrayJoin<T> Take() =>
+        (ArrayJoin<T>?)LuminTaskIdleCache.Take(typeof(ArrayJoin<T>)) ?? new ArrayJoin<T>();
+
+    internal static ulong CreateAll(int count, LuminTask<T>[]? tasks, List<LuminTask<T>>? list = null)
     {
-        var output = any ? null : new T[count];
-        var join = (ArrayJoin<T>?)LuminTaskIdleCache.Take(typeof(ArrayJoin<T>)) ?? new ArrayJoin<T>();
-        ulong handle = any ? LuminTaskResultBridge.Rent<(int, T)>() : LuminTaskResultBridge.Rent<T[]>();
-        join.Begin(handle, any, count);
-        join._results = output;
+        var output = new T[count];
+        return Take().Register(LuminTaskResultBridge.Rent<T[]>(), output, count, tasks, list);
+    }
+
+    internal ulong Register(ulong handle, T[]? output, int count, LuminTask<T>[]? tasks, List<LuminTask<T>>? list = null)
+    {
+        Begin(handle, output == null, count);
+        _results = output;
         try
         {
             for (int i = 0; i < count; i++)
             {
                 var task = tasks != null ? tasks[i] : list![i];
-                if (task._handle != 0) join.Watch(task._handle, i);
-                else join.Inline(task._result!, i);
+                if (task._handle != 0) Watch(task._handle, i);
+                else Inline(task._result!, i);
             }
             return handle;
         }
-        catch { join.Reject(); throw; }
-        finally { join.Exit(); }
+        catch { Reject(); throw; }
+        finally { Exit(); }
     }
 
     private void Inline(T value, int index)

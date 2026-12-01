@@ -10,6 +10,9 @@ on:
       version:
         description: Candidate version (defaults to the version in eng/Versions.props)
         type: string
+      api_baseline:
+        description: Previously released version from the same compatibility line
+        type: string
 
 permissions:
   contents: read
@@ -35,17 +38,19 @@ jobs:
         if: github.ref_type == 'tag'
         shell: bash
         run: |
-          dotnet run --project tests/LuminTask.Tests -c Release -f net10.0
-          dotnet run --project tests/LuminTask.Tests.Analyzer -c Release
+          dotnet run --project tests/LuminTask.Tests -c Release
           dotnet run --project tests/LuminTask.Fuzzing -c Release -- 20261120 10000
+          dotnet run --project tests/LuminTask.Fuzzing -c Release --no-build -- --guided 20261120 10000 artifacts/fuzz/release
+          dotnet run --project tests/LuminTask.Fuzzing -c Release --no-build -- --replay artifacts/fuzz/release/example.json
       - name: Build and validate the candidate
         shell: pwsh
         env:
           REQUESTED_VERSION: ${{ inputs.version }}
+          API_BASELINE: ${{ inputs.api_baseline || vars.LUMINTASK_API_BASELINE }}
         run: |
           $fromTag = $env:GITHUB_REF_TYPE -eq 'tag'
           $version = if ($fromTag) { $env:GITHUB_REF_NAME.Substring(1) } else { $env:REQUESTED_VERSION }
-          ./eng/release.ps1 -Version $version -Output (Join-Path $env:RUNNER_TEMP 'candidate') -NativeAot -Tag:$fromTag
+          ./eng/release.ps1 -Version $version -Output (Join-Path $env:RUNNER_TEMP 'candidate') -ApiBaselineVersion $env:API_BASELINE -Tag:$fromTag
       - uses: actions/upload-artifact@v4
         id: artifact
         with:
@@ -55,9 +60,85 @@ jobs:
             ${{ runner.temp }}/candidate/CHANGELOG.md
           if-no-files-found: error
 
+  native:
+    needs: candidate
+    name: Trim and NativeAOT (${{ matrix.rid }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-latest, rid: linux-x64 }
+          - { runner: ubuntu-24.04-arm, rid: linux-arm64 }
+          - { runner: windows-latest, rid: win-x64 }
+          - { runner: windows-11-arm, rid: win-arm64 }
+          - { runner: macos-26-intel, rid: osx-x64 }
+          - { runner: macos-26, rid: osx-arm64 }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.candidate.outputs.artifact-id }}
+          path: candidate
+      - name: Install native toolchain
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang zlib1g-dev
+      - name: Validate and execute the exact candidate
+        shell: pwsh
+        env:
+          TARGET_RID: ${{ matrix.rid }}
+        run: |
+          $receipt = Get-Content candidate/packages/BUILDINFO.json -Raw | ConvertFrom-Json
+          if ($receipt.revision -cne (git rev-parse HEAD) -or $receipt.dirty) { throw 'Candidate revision mismatch.' }
+          foreach ($asset in $receipt.assets) {
+            $path = Join-Path candidate/packages $asset.name
+            if ((Get-FileHash -LiteralPath $path).Hash.ToLowerInvariant() -cne $asset.sha256) { throw "Checksum mismatch for $($asset.name)." }
+          }
+          New-Item -Force -ItemType Directory artifacts/native | Out-Null
+          dotnet --info | Set-Content artifacts/native/dotnet-info.txt
+          $package = "candidate/packages/LuminTask.$($receipt.version).nupkg"
+          ./eng/test-candidate.ps1 -Package $package -Output artifacts/native -Rid $env:TARGET_RID -Trimmed -NativeAot -SkipCodeFix
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-checks-${{ matrix.rid }}
+          path: |
+            artifacts/native/*.json
+            artifacts/native/*.log
+            artifacts/native/dotnet-info.txt
+
+  provenance:
+    if: github.repository == 'TheLight-233/LuminTask' && github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
+    needs: [candidate, native]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.candidate.outputs.artifact-id }}
+          path: candidate
+      - name: Verify and attest validated release files
+        working-directory: candidate/packages
+        run: sha256sum --check SHA256SUMS
+      - uses: actions/attest@v4
+        with:
+          subject-path: candidate/packages/*
+
   nuget:
     if: github.repository == 'TheLight-233/LuminTask' && github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
-    needs: candidate
+    needs: [candidate, provenance]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: nuget
@@ -70,7 +151,7 @@ jobs:
           path: candidate
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: 11.0.x
       - name: Verify the validated artifacts
         working-directory: candidate/packages
         run: sha256sum --check SHA256SUMS
@@ -109,9 +190,9 @@ jobs:
           cd candidate/packages
           sha256sum --check SHA256SUMS
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" ./*.zip ./*.nupkg ./*.snupkg SHA256SUMS
+            gh release upload "$GITHUB_REF_NAME" ./*.zip ./*.nupkg ./*.snupkg SHA256SUMS BUILDINFO.json
           else
             flags=()
             if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
-            gh release create "$GITHUB_REF_NAME" ./*.zip ./*.nupkg ./*.snupkg SHA256SUMS --verify-tag --notes-file ../CHANGELOG.md "${flags[@]}"
+            gh release create "$GITHUB_REF_NAME" ./*.zip ./*.nupkg ./*.snupkg SHA256SUMS BUILDINFO.json --verify-tag --notes-file ../CHANGELOG.md "${flags[@]}"
           fi

@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="940" height="388" viewBox="0 0 940 388"
+     role="img" aria-labelledby="title desc" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif">
+<title id="title">Unity IL2CPP · GameBusiness</title><desc id="desc">Median per wave · uncapped Win64 Player Active time covers Update, PostLateUpdate, launch and consume. fr is observed frames per wave.</desc>
+<rect x="0.5" y="0.5" width="939" height="387" rx="10" fill="#0D1117" stroke="#30363D"/>
+<text x="22" y="30" font-size="18" font-weight="600" text-anchor="start" fill="#E6EDF3">Unity IL2CPP · GameBusiness</text>
+<text x="22" y="52" font-size="12" font-weight="400" text-anchor="start" fill="#9198A1">Median per wave · uncapped Win64 Player</text>
+<text x="22" y="78" font-size="14" font-weight="600" text-anchor="start" fill="#E6EDF3">1 actor · Wall time</text>
+<text x="22" y="106" font-size="13" font-weight="400" text-anchor="start" fill="#E6EDF3">Native Task</text>
+<rect x="126" y="91" width="189" height="22" rx="4" fill="#21262D"/>
+<rect x="126.00" y="91" width="189.00" height="22" rx="4" fill="#64748B"/>
+<text x="458" y="106" font-size="12" font-weight="400" text-anchor="end" fill="#E6EDF3">2.341 ms · 391.98 fr</text>
+<text x="22" y="139" font-size="13" font-weight="600" text-anchor="start" fill="#E6EDF3">LuminTask</text>
+<rect x="126" y="124" width="189" height="22" rx="4" fill="#21262D"/>
+<rect x="126.00" y="124" width="170.23" height="22" rx="4" fill="#0891B2"/>
+<text x="458" y="139" font-size="12" font-weight="600" text-anchor="end" fill="#E6EDF3">2.108 ms · 298.88 fr</text>
+<text x="22" y="172" font-size="13" font-weight="400" text-anchor="start" fill="#E6EDF3">UniTask</text>
+<rect x="126" y="157" width="189" height="22" rx="4" fill="#21262D"/>
+<rect x="126.00" y="157" width="173.31" height="22" rx="4" fill="#8B5CF6"/>
+<text x="458" y="172" font-size="12" font-weight="400" text-anchor="end" fill="#E6EDF3">2.146 ms · 177.42 fr</text>
+<text x="482" y="78" font-size="14" font-weight="600" text-anchor="start" fill="#E6EDF3">1 actor · Active time</text>
+<text x="482" y="106" font-size="13" font-weight="400" text-anchor="start" fill="#E6EDF3">Native Task</text>
+<rect x="586" y="91" width="189" height="22" rx="4" fill="#21262D"/>
+<rect x="586.00" y="91" width="189.00" height="22" rx="4" fill="#64748B"/>
+<text x="918" y="106" font-size="12" font-weight="400" text-anchor="end" fill="#E6EDF3">911.419 µs</text>
+<text x="482" y="139" font-size="13" font-weight="600" text-anchor="start" fill="#E6EDF3">LuminTask</text>
+<rect x="586" y="124" width="189" height="22" rx="4" fill="#21262D"/>
+<rect x="586.00" y="124" width="181.55" height="22" rx="4" fill="#0891B2"/>
+<text x="918" y="139" font-size="12" font-weight="600" text-anchor="end" fill="#E6EDF3">875.498 µs</text>
+<text x="482" y="172" font-size="13" font-weight="400" text-anchor="start" fill="#E6EDF3">UniTask</text>
+<rect x="586" y="157" width="189" height="22" rx="4" fill="#21262D"/>
+<rect x="586.00" y="157" width="160.95" height="22" rx="4" fill="#8B5CF6"/>
+<text x="918" y="172" font-size="12" font-weight="400" text-anchor="end" fill="#E6EDF3">776.138 µs</text>
+<text x="22" y="222" font-size="14" font-weight="600" text-anchor="start" fill="#E6EDF3">32 actors · Wall time</text>
+<text x="22" y="250" font-size="13" font-weight="400" text-anchor="start" fill="#E6EDF3">Native Task</text>
+<rect x="126" y="235" width="189" height="22" rx="4" fill="#21262D"/>
+<rect x="126.00" y="235" width="189.00" height="22" rx="4" fill="#64748B"/>
+<text x="458" y="250" font-size="12" font-weight="400" text-anchor="end" fill="#E6EDF3">4.518 ms · 560.10 fr</text>
+<text x="22" y="283" font-size="13" font-weight="600" text-anchor="start" fill="#E6EDF3">LuminTask</text>
+<rect x="126" y="268" width="189" height="22" rx="4" fill="#21262D"/>
+<rect x="126.00" y="268" width="180.38" height="22" rx="4" fill="#0891B2"/>
+<text x="458" y="283" font-size="12" font-weight="600" text-anchor="end" fill="#E6EDF3">4.312 ms · 436.21 fr</text>
+<text x="22" y="316" font-size="13" font-weight="400" text-anchor="start" fill="#E6EDF3">UniTask</text>
+<rect x="126" y="301" width="189" height="22" rx="4" fill="#21262D"/>
+<rect x="126.00" y="301" width="180.09" height="22" rx="4" fill="#8B5CF6"/>
+<text x="458" y="316" font-size="12" font-weight="400" text-anchor="end" fill="#E6EDF3">4.305 ms · 300.48 fr</text>
+<text x="482" y="222" font-size="14" font-weight="600" text-anchor="start" fill="#E6EDF3">32 actors · Active time</text>
+<text x="482" y="250" font-size="13" font-weight="400" text-anchor="start" fill="#E6EDF3">Native Task</text>
+<rect x="586" y="235" width="189" height="22" rx="4" fill="#21262D"/>
+<rect x="586.00" y="235" width="174.47" height="22" rx="4" fill="#64748B"/>
+<text x="918" y="250" font-size="12" font-weight="400" text-anchor="end" fill="#E6EDF3">2.223 ms</text>
+<text x="482" y="283" font-size="13" font-weight="600" text-anchor="start" fill="#E6EDF3">LuminTask</text>
+<rect x="586" y="268" width="189" height="22" rx="4" fill="#21262D"/>
+<rect x="586.00" y="268" width="189.00" height="22" rx="4" fill="#0891B2"/>
+<text x="918" y="283" font-size="12" font-weight="600" text-anchor="end" fill="#E6EDF3">2.408 ms</text>
+<text x="482" y="316" font-size="13" font-weight="400" text-anchor="start" fill="#E6EDF3">UniTask</text>
+<rect x="586" y="301" width="189" height="22" rx="4" fill="#21262D"/>
+<rect x="586.00" y="301" width="150.10" height="22" rx="4" fill="#8B5CF6"/>
+<text x="918" y="316" font-size="12" font-weight="400" text-anchor="end" fill="#E6EDF3">1.913 ms</text>
+<text x="22" y="373" font-size="11" font-weight="400" text-anchor="start" fill="#9198A1">Active time covers Update, PostLateUpdate, launch and consume. fr is observed frames per wave.</text>
+</svg>

@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="940" height="388" viewBox="0 0 940 388"
+     role="img" aria-labelledby="title desc" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif">
+<title id="title">Unity IL2CPP · Continuous residency</title><desc id="desc">Win64 IL2CPP GameBusiness · Retained bytes and change from UniTask Default GC. Totals include idle objects, pool indexes, slots and schedulers.</desc>
+<rect x="0.5" y="0.5" width="939" height="387" rx="10" fill="#0D1117" stroke="#30363D"/>
+<text x="22" y="30" font-size="18" font-weight="600" text-anchor="start" fill="#E6EDF3">Unity IL2CPP · Continuous residency</text>
+<text x="22" y="52" font-size="12" font-weight="400" text-anchor="start" fill="#9198A1">Win64 IL2CPP GameBusiness · Retained bytes and change from UniTask</text>
+<text x="22" y="78" font-size="14" font-weight="600" text-anchor="start" fill="#E6EDF3">1 actor · Total owned objects</text>
+<text x="22" y="106" font-size="13" font-weight="400" text-anchor="start" fill="#E6EDF3">LuminTask 1.0.7</text>
+<rect x="126" y="91" width="189" height="22" rx="4" fill="#21262D"/>
+<rect x="126.00" y="91" width="93.21" height="22" rx="4" fill="#64748B"/>
+<text x="458" y="106" font-size="12" font-weight="400" text-anchor="end" fill="#E6EDF3">66,744 B · −50.7%</text>
+<text x="22" y="139" font-size="13" font-weight="600" text-anchor="start" fill="#E6EDF3">LuminTask 2.0</text>
+<rect x="126" y="124" width="189" height="22" rx="4" fill="#21262D"/>
+<rect x="126.00" y="124" width="80.95" height="22" rx="4" fill="#0891B2"/>
+<text x="458" y="139" font-size="12" font-weight="600" text-anchor="end" fill="#E6EDF3">57,968 B · −57.2%</text>
+<text x="22" y="172" font-size="13" font-weight="400" text-anchor="start" fill="#E6EDF3">UniTask</text>
+<rect x="126" y="157" width="189" height="22" rx="4" fill="#21262D"/>
+<rect x="126.00" y="157" width="189.00" height="22" rx="4" fill="#8B5CF6"/>
+<text x="458" y="172" font-size="12" font-weight="400" text-anchor="end" fill="#E6EDF3">135,340 B</text>
+<text x="482" y="78" font-size="14" font-weight="600" text-anchor="start" fill="#E6EDF3">1 actor · Idle pool objects</text>
+<text x="482" y="106" font-size="13" font-weight="400" text-anchor="start" fill="#E6EDF3">LuminTask 1.0.7</text>
+<rect x="586" y="91" width="189" height="22" rx="4" fill="#21262D"/>
+<rect x="586.00" y="91" width="90.32" height="22" rx="4" fill="#64748B"/>
+<text x="918" y="106" font-size="12" font-weight="400" text-anchor="end" fill="#E6EDF3">42,056 B · −52.2%</text>
+<text x="482" y="139" font-size="13" font-weight="600" text-anchor="start" fill="#E6EDF3">LuminTask 2.0</text>
+<rect x="586" y="124" width="189" height="22" rx="4" fill="#21262D"/>
+<rect x="586.00" y="124" width="95.42" height="22" rx="4" fill="#0891B2"/>
+<text x="918" y="139" font-size="12" font-weight="600" text-anchor="end" fill="#E6EDF3">44,432 B · −49.5%</text>
+<text x="482" y="172" font-size="13" font-weight="400" text-anchor="start" fill="#E6EDF3">UniTask</text>
+<rect x="586" y="157" width="189" height="22" rx="4" fill="#21262D"/>
+<rect x="586.00" y="157" width="189.00" height="22" rx="4" fill="#8B5CF6"/>
+<text x="918" y="172" font-size="12" font-weight="400" text-anchor="end" fill="#E6EDF3">88,008 B</text>
+<text x="22" y="222" font-size="14" font-weight="600" text-anchor="start" fill="#E6EDF3">32 actors · Total owned objects</text>
+<text x="22" y="250" font-size="13" font-weight="400" text-anchor="start" fill="#E6EDF3">LuminTask 1.0.7</text>
+<rect x="126" y="235" width="189" height="22" rx="4" fill="#21262D"/>
+<rect x="126.00" y="235" width="90.91" height="22" rx="4" fill="#64748B"/>
+<text x="458" y="250" font-size="12" font-weight="400" text-anchor="end" fill="#E6EDF3">98,528 B · −51.9%</text>
+<text x="22" y="283" font-size="13" font-weight="600" text-anchor="start" fill="#E6EDF3">LuminTask 2.0</text>
+<rect x="126" y="268" width="189" height="22" rx="4" fill="#21262D"/>
+<rect x="126.00" y="268" width="83.68" height="22" rx="4" fill="#0891B2"/>
+<text x="458" y="283" font-size="12" font-weight="600" text-anchor="end" fill="#E6EDF3">90,696 B · −55.7%</text>
+<text x="22" y="316" font-size="13" font-weight="400" text-anchor="start" fill="#E6EDF3">UniTask</text>
+<rect x="126" y="301" width="189" height="22" rx="4" fill="#21262D"/>
+<rect x="126.00" y="301" width="189.00" height="22" rx="4" fill="#8B5CF6"/>
+<text x="458" y="316" font-size="12" font-weight="400" text-anchor="end" fill="#E6EDF3">204,836 B</text>
+<text x="482" y="222" font-size="14" font-weight="600" text-anchor="start" fill="#E6EDF3">32 actors · Idle pool objects</text>
+<text x="482" y="250" font-size="13" font-weight="400" text-anchor="start" fill="#E6EDF3">LuminTask 1.0.7</text>
+<rect x="586" y="235" width="189" height="22" rx="4" fill="#21262D"/>
+<rect x="586.00" y="235" width="75.27" height="22" rx="4" fill="#64748B"/>
+<text x="918" y="250" font-size="12" font-weight="400" text-anchor="end" fill="#E6EDF3">62,576 B · −60.2%</text>
+<text x="482" y="283" font-size="13" font-weight="600" text-anchor="start" fill="#E6EDF3">LuminTask 2.0</text>
+<rect x="586" y="268" width="189" height="22" rx="4" fill="#21262D"/>
+<rect x="586.00" y="268" width="79.85" height="22" rx="4" fill="#0891B2"/>
+<text x="918" y="283" font-size="12" font-weight="600" text-anchor="end" fill="#E6EDF3">66,384 B · −57.7%</text>
+<text x="482" y="316" font-size="13" font-weight="400" text-anchor="start" fill="#E6EDF3">UniTask</text>
+<rect x="586" y="301" width="189" height="22" rx="4" fill="#21262D"/>
+<rect x="586.00" y="301" width="189.00" height="22" rx="4" fill="#8B5CF6"/>
+<text x="918" y="316" font-size="12" font-weight="400" text-anchor="end" fill="#E6EDF3">157,120 B</text>
+<text x="22" y="373" font-size="11" font-weight="400" text-anchor="start" fill="#9198A1">Default GC. Totals include idle objects, pool indexes, slots and schedulers.</text>
+</svg>

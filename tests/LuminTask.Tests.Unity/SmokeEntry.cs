@@ -33,6 +33,7 @@ public sealed partial class SmokeEntry : MonoBehaviour
         }
         catch (Exception error)
         {
+            Debug.LogError("LUMIN_UNITY_TEST_FAIL");
             Debug.LogException(error);
             Application.Quit(1);
         }

@@ -32,9 +32,14 @@ public partial struct LuminTask
             return false;
         }
 
-        var page = LuminTaskSource.Enter(state.Handle, out int i, out long control, pendingOnly: true);
+#if NET8_0_OR_GREATER
+        var slot = LuminTaskSource.EnterPending(state.Handle, out long control);
+        if (slot.IsNull) return false;
+#else
+        var page = LuminTaskSource.EnterPending(state.Handle, out int i, out long control);
         if (page == null) return false;
-        ref var slot = ref page.Slots[i];
+        var slot = page.GetSlot(i);
+#endif
         if (--slot.Data.First > 0)
         {
             Volatile.Write(ref slot.Control, control);
