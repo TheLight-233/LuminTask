@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [switch]$Check,
-    [string]$Revision = 'refactor',
+    [string]$Revision = 'main',
     [string]$Output = (Join-Path $PSScriptRoot '../src/LuminTask/README.md')
 )
 

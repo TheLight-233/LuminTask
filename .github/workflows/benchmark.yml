@@ -2,7 +2,7 @@ name: Benchmarks
 
 on:
   push:
-    branches: [refactor]
+    branches: [main]
   workflow_dispatch:
 
 permissions:

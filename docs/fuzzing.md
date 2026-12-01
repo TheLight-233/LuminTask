@@ -27,7 +27,7 @@ dotnet run --project tests/LuminTask.Fuzzing -c Debug -- --replay artifacts/fuzz
 
 Replay exits with 0 for a matching successful run, 1 for a failure and 2 for changed evidence or a failure that did not recur.
 
-The Fuzz workflow runs three seeds in Release and Debug, with larger iteration counts on pushes to `refactor`, the weekly schedule and manual dispatch.
+The Fuzz workflow runs three seeds in Release and Debug, with larger iteration counts on pushes to `main`, the weekly schedule and manual dispatch.
 
 The built-in seeds must retain coverage of the 14 stable probe edges. Pending-slot contention is reported separately because it depends on a real overlap. CI also replays the checked-in early and late registrations and the fault and cancellation winners in both configurations.
 
