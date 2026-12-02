@@ -99,6 +99,26 @@ namespace LuminThread
             }
         }
 
+#if NET8_0_OR_GREATER
+        internal static void ScheduleDeadline(LuminTaskState state, long deadline)
+        {
+            try
+            {
+                var strategy = Volatile.Read(ref EnsureStrategies()[(int)PlayerLoopTiming.DotNet]);
+                if (strategy == null) ThrowInvalidLoopTiming(PlayerLoopTiming.DotNet);
+                // A replacement strategy owns its scheduling ABI, including the DotNet timing.
+                if (strategy!.GetType() == typeof(ManagedPlayerLoop))
+                    ((ManagedPlayerLoop)strategy).AddDeadline(state, deadline);
+                else strategy.AddAction(state, TaskSource.Promise.DelayPromise.MoveNextAction);
+            }
+            catch
+            {
+                LuminTaskSource.AbandonUnpublished(state.Handle);
+                throw;
+            }
+        }
+#endif
+
         public static void AddContinuation(PlayerLoopTiming timing, Action continuation)
         {
             var strategy = Volatile.Read(ref EnsureStrategies()[(byte)timing]);

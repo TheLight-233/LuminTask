@@ -1,7 +1,9 @@
 using System;
 using System.Threading;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using LuminThread.Interface;
+using LuminThread.TaskSource.Promise;
 using LuminThread.Utility;
 
 namespace LuminThread;
@@ -42,6 +44,38 @@ public class ManagedPlayerLoop : IPlayLoopStrategy
     private sealed class TimerBuffers : Buffers
     {
         internal Timer? Timer;
+#if NET8_0_OR_GREATER
+        // Zero means periodic ticks. MaxValue is an infinite one-shot wait.
+        internal long WakeAt;
+
+        internal void Park(long deadline)
+        {
+            long remaining = deadline - Stopwatch.GetTimestamp();
+            int due = deadline == long.MaxValue ? Timeout.Infinite :
+                (int)Math.Min(int.MaxValue, Math.Ceiling(Math.Max(0, remaining) * (1000.0 / Stopwatch.Frequency)));
+            Timer!.Change(due, Timeout.Infinite);
+            WakeAt = deadline;
+        }
+
+        // External completion can retire a handle during a long (or infinite) sleep.
+        // Trim may discard those entries without waiting for the timer to wake.
+        internal void TrimParked()
+        {
+            int count = 0;
+            for (int i = 0; i < ActiveCount; i++)
+            {
+                ulong handle = Active![i].State.Handle;
+                var page = SlotStore.Find(handle, out int offset);
+                if (page == null) continue;
+                long control = Volatile.Read(ref page.GetControl(offset));
+                if (!LuminTaskSource.Matches(control, handle) || (control & LuminTaskSource.StatusMask) != 0) continue;
+                if (count != i) Active[count] = Active[i];
+                count++;
+            }
+            if (count != ActiveCount) Array.Clear(Active!, count, ActiveCount - count);
+            ActiveCount = count;
+        }
+#endif
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -147,6 +181,43 @@ public class ManagedPlayerLoop : IPlayLoopStrategy
         finally { _gate.Exit(); }
     }
 
+#if NET8_0_OR_GREATER
+    internal void AddDeadline(LuminTaskState state, long deadline)
+    {
+        if (!_timerDriven) AddAction(state, DelayPromise.MoveNextAction);
+        else if (!TryParkDeadline(state, deadline)) AddAction(state, DelayPromise.DeadlineAction);
+    }
+
+    private bool TryParkDeadline(LuminTaskState state, long deadline)
+    {
+        _gate.Enter();
+        try
+        {
+            if (_closed) throw new ObjectDisposedException(nameof(ManagedPlayerLoop));
+            var driver = (TimerBuffers)(_buffers ??= new TimerBuffers());
+            if (_running || driver.Incoming.Count != 0 || driver.Continuations.Count != 0 ||
+                (_accepted != 0 && driver.WakeAt == 0)) return false;
+
+            if (_accepted >= (driver.Active?.Length ?? 0))
+            {
+                // Repeated external completions of distant waits must not grow the queue.
+                driver.TrimParked();
+                _accepted = driver.ActiveCount;
+                if (_accepted >= (driver.Active?.Length ?? 0)) driver.ResizeActive(CapacityFor(_accepted + 1));
+            }
+            if (_accepted == 0 || deadline < driver.WakeAt)
+            {
+                EnsureTimer(driver);
+                driver.Park(deadline);
+            }
+            driver.Active![driver.ActiveCount++] = (state, DelayPromise.DeadlineAction);
+            _accepted++;
+            return true;
+        }
+        finally { _gate.Exit(); }
+    }
+#endif
+
     public void AddContinuation(Action action)
     {
         if (action == null) throw new ArgumentNullException(nameof(action));
@@ -163,20 +234,32 @@ public class ManagedPlayerLoop : IPlayLoopStrategy
     {
         if (_closed) throw new ObjectDisposedException(nameof(ManagedPlayerLoop));
         var buffers = _buffers ??= _timerDriven ? new TimerBuffers() : new Buffers();
-        if (_timerDriven && !_running && _accepted == 0 && buffers.Continuations.Count == 0)
+        if (_timerDriven && !_running)
         {
             var driver = (TimerBuffers)buffers;
-            driver.Timer ??= new Timer(static s => ((ManagedPlayerLoop)s!).RunCore(), this, Timeout.Infinite, Timeout.Infinite);
-            driver.Timer.Change(0, 1);
+#if NET8_0_OR_GREATER
+            if (driver.WakeAt != 0)
+            {
+                driver.Timer!.Change(0, 1);
+                driver.WakeAt = 0;
+                return buffers;
+            }
+#endif
+            if (_accepted != 0 || buffers.Continuations.Count != 0) return buffers;
+            EnsureTimer(driver).Change(0, 1);
         }
         return buffers;
     }
+
+    private Timer EnsureTimer(TimerBuffers driver) =>
+        driver.Timer ??= new Timer(static s => ((ManagedPlayerLoop)s!).RunCore(), this, Timeout.Infinite, Timeout.Infinite);
 
     public void RunCore()
     {
         var buffers = Volatile.Read(ref _buffers);
         if (buffers == null) return;
         bool started = false;
+        long nextDeadline = long.MaxValue;
         try
         {
             int continuationCount, count = 0;
@@ -206,7 +289,7 @@ public class ManagedPlayerLoop : IPlayLoopStrategy
                 }
                 finally { _gate.Exit(); }
             }
-            if (count != 0) RunActive(buffers, active!, count);
+            if (count != 0) nextDeadline = RunActive(buffers, active!, count);
             if (_timerDriven)
             {
                 _gate.Enter();
@@ -226,8 +309,23 @@ public class ManagedPlayerLoop : IPlayLoopStrategy
                 try
                 {
                     _running = false;
-                    if (_timerDriven && !_closed && _accepted == 0 && buffers.Continuations.Count == 0)
-                        ((TimerBuffers)buffers).Timer?.Change(Timeout.Infinite, Timeout.Infinite);
+                    if (_timerDriven && !_closed)
+                    {
+                        var driver = (TimerBuffers)buffers;
+                        if (_accepted == 0 && buffers.Continuations.Count == 0)
+                            driver.Timer?.Change(Timeout.Infinite, Timeout.Infinite);
+#if NET8_0_OR_GREATER
+                        else if (nextDeadline != 0 && buffers.Incoming.Count == 0 && buffers.Continuations.Count == 0)
+                        {
+                            driver.Park(nextDeadline);
+                        }
+                        else if (driver.WakeAt != 0)
+                        {
+                            driver.Timer!.Change(0, 1);
+                            driver.WakeAt = 0;
+                        }
+#endif
+                    }
                 }
                 finally { _gate.Exit(); }
             }
@@ -255,8 +353,9 @@ public class ManagedPlayerLoop : IPlayLoopStrategy
         return active;
     }
 
-    private void RunActive(Buffers buffers, (LuminTaskState State, MoveNext Step)[] active, int count)
+    private long RunActive(Buffers buffers, (LuminTaskState State, MoveNext Step)[] active, int count)
     {
+        long nextDeadline = long.MaxValue;
         int index = 0, survivors = 0;
         int prefixEnd = count - 1;
         ref var work = ref active[0];
@@ -264,7 +363,23 @@ public class ManagedPlayerLoop : IPlayLoopStrategy
     Step:
         // Dispose leaves the borrowed entry available until this callback returns.
         bool keep = false;
-        try { keep = work.Step(in work.State); }
+        try
+        {
+#if NET8_0_OR_GREATER
+            if (_timerDriven && ReferenceEquals(work.Step, DelayPromise.DeadlineAction))
+            {
+                keep = DelayPromise.Poll(in work.State, out long deadline);
+                if (keep) nextDeadline = Math.Min(nextDeadline, deadline);
+            }
+            else
+#endif
+            {
+                keep = work.Step(in work.State);
+#if NET8_0_OR_GREATER
+                if (keep) nextDeadline = 0;
+#endif
+            }
+        }
         catch (Exception ex)
         {
             if (!LuminTaskSource.TrySetException(work.State.Handle, ex))
@@ -308,7 +423,7 @@ public class ManagedPlayerLoop : IPlayLoopStrategy
                 {
                     buffers.ActiveCount = survivors;
                     buffers.ActiveCursor = 0;
-                    return;
+                    return nextDeadline;
                 }
 
                 buffers.ActiveCursor = index + 1;
@@ -322,6 +437,7 @@ public class ManagedPlayerLoop : IPlayLoopStrategy
         }
         finally { _gate.Exit(); }
         if (keep) Cancel(canceled);
+        return nextDeadline;
     }
 
     private void RunContinuations(Buffers buffers, int count)
@@ -366,6 +482,13 @@ public class ManagedPlayerLoop : IPlayLoopStrategy
         try
         {
             if (_buffers == null) return;
+#if NET8_0_OR_GREATER
+            if (!_running && _buffers is TimerBuffers { WakeAt: not 0 } parked && parked.Incoming.Count == 0)
+            {
+                parked.TrimParked();
+                _accepted = parked.ActiveCount;
+            }
+#endif
             if (!_running && _accepted == 0 && _buffers.Continuations.Count == 0)
             {
                 if (_buffers is TimerBuffers driver) driver.Timer?.Dispose();

@@ -2,6 +2,7 @@ using System;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Threading;
+using LuminThread.CompilerServices;
 using LuminThread.Interface;
 using LuminThread.Utility;
 
@@ -13,6 +14,9 @@ public static partial class LuminTaskSource
     private const long Busy = 8;
     internal const long Registered = 16;
     private const long Capture = 32;
+    // Before registration this bit requests context capture. Once registered it
+    // marks a delegate continuation. A plain runner needs only Registered.
+    private const long DelegateRegistration = Registered | Capture;
     internal const int KindShift = 6;
     internal const long KindMask = 31L << KindShift;
     // Bits 11..15 hold index + 1 for an inline observer. Zero is a normal await.
@@ -181,8 +185,20 @@ public static partial class LuminTaskSource
         Register(handle, continuation, state);
     }
 
-    // An ordinary await stores its Action directly in the state field. The Registered
-    // bit distinguishes that case from a slot that has no continuation at all.
+    // ValueTask's registration flags determine capture independently of the LuminTask builder.
+    internal static void RegisterValueTask(ulong handle, Action<object?> continuation, object? state)
+    {
+        long control = RegisterCore(handle, continuation, state, 0);
+        CheckRegistration(control);
+        if ((control & StatusMask) != 0) Invoke(continuation, state);
+    }
+
+    internal static void RegisterRunner(ulong handle, StateMachineBox runner)
+    {
+        if (handle != 0 && TryRegisterInline(handle, runner, 0)) return;
+        OnCompleted(handle, runner.MoveNextAction);
+    }
+
     private static void Register(ulong handle, Action<object>? continuation, object? state)
     {
         long control = RegisterCore(handle, continuation, state, Capture);
@@ -268,13 +284,17 @@ public static partial class LuminTaskSource
                 catch { Volatile.Write(ref slot.Control, control); throw; }
             }
             slot.ContinuationState = state;
-            updated |= Registered;
+            updated |= DelegateRegistration;
         }
         Volatile.Write(ref slot.Control, updated);
         return control;
     }
 
-    internal static bool TryRegisterObserver(ulong handle, SlotObserver observer, int index)
+    internal static bool TryRegisterObserver(ulong handle, SlotObserver observer, int index) =>
+        TryRegisterInline(handle, observer, (long)(index + 1) << ObserverShift);
+
+    // Only pending, uncaptured slots can accept a runner or indexed observer directly.
+    private static bool TryRegisterInline(ulong handle, object state, long observerBits)
     {
 #if NET8_0_OR_GREATER
         var slot = EnterPending(handle, out long control);
@@ -294,18 +314,27 @@ public static partial class LuminTaskSource
             Volatile.Write(ref slot.Control, control);
             LuminTaskExceptionHelper.ThrowAlreadyAwaited();
         }
-        slot.ContinuationState = observer;
-        Volatile.Write(ref slot.Control, control | Registered | ((long)(index + 1) << ObserverShift));
+#if LUMINTASK_FUZZ_COVERAGE
+        FuzzProbe.Hit(RuntimeEdge.RegisterPending);
+#endif
+        slot.ContinuationState = state;
+        Volatile.Write(ref slot.Control, control | Registered | observerBits);
         return true;
     }
 
-    private static void Invoke(Action<object>? callback, object? state)
+    internal static void Invoke(Action<object>? callback, object? state)
     {
         try
         {
             if (callback != null) callback(state!);
             else ((Action)state!)();
         }
+        catch (Exception ex) { LuminTaskScheduler.PublishUnobservedTaskException(ex); }
+    }
+
+    private static void InvokeRunner(StateMachineBox runner)
+    {
+        try { runner.Resume(); }
         catch (Exception ex) { LuminTaskScheduler.PublishUnobservedTaskException(ex); }
     }
 
@@ -360,7 +389,7 @@ public static partial class LuminTaskSource
 
     internal static void Publish(ref Slot slot, ulong handle, long control, LuminTaskStatus status, IPooledResult? discarded = null)
     {
-        var continuation = slot.TakeContinuation();
+        var continuation = (control & DelegateRegistration) == DelegateRegistration ? slot.TakeContinuation() : null;
         ref var body = ref slot.Body;
         var state = body.ContinuationState;
         var producer = body.ProducerState;
@@ -377,9 +406,11 @@ public static partial class LuminTaskSource
         // A consumer may already have recycled the slot.
         discarded?.ReturnToPool();
         producer?.Published();
-        if ((control & ObserverMask) != 0)
+        if ((control & Registered) == 0) return;
+        if ((control & Capture) != 0) Invoke(continuation, state);
+        else if ((control & ObserverMask) != 0)
             ((SlotObserver)state!).Completed(handle, (int)((control & ObserverMask) >> ObserverShift) - 1);
-        else if ((control & Registered) != 0) Invoke(continuation, state);
+        else InvokeRunner((StateMachineBox)state!);
     }
 
     internal static long TakeResult(ulong handle, out Inline16 data, out object? payload)

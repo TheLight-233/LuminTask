@@ -5,27 +5,31 @@ using LuminThread.Utility;
 
 namespace LuminThread.CompilerServices;
 
-#if !NETSTANDARD2_1
-internal interface ILuminTaskAwaiter { }
-
-internal static class AwaiterLease<TAwaiter>
+internal interface ILuminTaskAwaiter
 {
-    // The built-in awaiters stop using the delegate as soon as it is registered.
-    internal static readonly int InitialOwners =
-        typeof(ILuminTaskAwaiter).IsAssignableFrom(typeof(TAwaiter)) ? 1 : 2;
+    int HandleOffset { get; }
 }
-#endif
+
+internal static class AwaiterLayout<TAwaiter>
+{
+    // A result containing GC references can change the offset of its packed handle.
+    // Resolve the actual managed layout once per awaiter, including on shared-generic IL2CPP.
+    internal static readonly int HandleOffset =
+        default(TAwaiter) is ILuminTaskAwaiter task ? task.HandleOffset : -1;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static ulong ReadHandle(ref TAwaiter awaiter, int offset) =>
+        Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref Unsafe.As<TAwaiter, byte>(ref awaiter), offset));
+}
 
 internal abstract class StateMachineBox : SlotProducer, ILuminCacheNode
 {
     private int _owners, _published;
-    internal readonly Action MoveNextAction;
+    private Action? _moveNext;
+    internal Action MoveNextAction => _moveNext ??= Resume;
+    protected int CallbackCharge => _moveNext == null ? 0 : 8 * IntPtr.Size;
+    internal abstract int IdleCharge { get; }
     public ILuminCacheNode? CacheNext { get; set; }
-
-    protected StateMachineBox()
-    {
-        MoveNextAction = Resume;
-    }
 
     // Every callback owns a lease. An awaiter that can use the delegate after
     // invoking it also needs the first registration frame to keep the runner alive.
@@ -46,9 +50,9 @@ internal abstract class StateMachineBox : SlotProducer, ILuminCacheNode
 
 #if NET8_0_OR_GREATER
     protected bool IsPublished => Volatile.Read(ref _published) != 0;
-    protected abstract void Resume();
+    internal abstract void Resume();
 #else
-    private void Resume()
+    internal void Resume()
     {
         try
         {
@@ -70,6 +74,14 @@ internal abstract class StateMachineBox : SlotProducer, ILuminCacheNode
 #endif
     }
 
+    // Arbitrary awaiters can invoke inline and keep using the callback until registration returns.
+    // Isolate that registration-frame lease from built-in and subsequent awaits.
+    internal void RegisterWithLease<TAwaiter>(ref TAwaiter awaiter) where TAwaiter : ICriticalNotifyCompletion
+    {
+        try { awaiter.UnsafeOnCompleted(MoveNextAction); }
+        finally { Exit(); }
+    }
+
 #if NET8_0_OR_GREATER
     protected bool ReleaseLease()
     {
@@ -89,7 +101,8 @@ internal sealed class StateMachineBox<TStateMachine> : StateMachineBox where TSt
     // IL2CPP resolves generic reflection types through its metadata table. Resolve once
     // per state machine, while leaving all idle runner instances in the bounded cache.
     private static readonly nint PoolKey = typeof(StateMachineBox<TStateMachine>).TypeHandle.Value;
-    private static readonly int Charge = (Unsafe.SizeOf<TStateMachine>() + 16 * IntPtr.Size + 7) & ~7;
+    private static readonly int BoxCharge = (Unsafe.SizeOf<TStateMachine>() + 8 * IntPtr.Size + 7) & ~7;
+    internal override int IdleCharge => BoxCharge + CallbackCharge;
 #if NETSTANDARD2_1
     // IL2CPP can walk the value type's fields to classify it.
     private static readonly bool ContainsReferences = RuntimeHelpers.IsReferenceOrContainsReferences<TStateMachine>();
@@ -114,7 +127,7 @@ internal sealed class StateMachineBox<TStateMachine> : StateMachineBox where TSt
     }
 
 #if NET8_0_OR_GREATER
-    protected override void Resume()
+    internal override void Resume()
     {
         try
         {
@@ -138,6 +151,6 @@ internal sealed class StateMachineBox<TStateMachine> : StateMachineBox where TSt
         if (RuntimeHelpers.IsReferenceOrContainsReferences<TStateMachine>())
 #endif
             _machine = default!;
-        LuminTaskIdleCache.Return(this, Charge, PoolKey);
+        LuminTaskIdleCache.Return(this, IdleCharge, PoolKey);
     }
 }

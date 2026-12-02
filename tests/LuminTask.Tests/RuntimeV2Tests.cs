@@ -20,6 +20,7 @@ internal static class RuntimeV2Tests
         await runner.Run("slot snapshots show leased generations and their consumer status", SlotSnapshots);
         await runner.Run("trim and cache pressure preserve reference-containing values", ManagedResults);
         await runner.Run("the shared cache budgets its index and preserves typed chains", CacheIndex);
+        await runner.Run("mixed awaits charge each idle runner for its own callback", MixedRunnerCharges);
         await runner.Run("the shared cache makes room for reused objects under pressure", CacheUnderPressure);
         await runner.Run("trimming idle runners releases a collectible assembly context", CollectibleRunners);
         await runner.Run("scheduler trimming releases empty rings and preserves in-flight work", TrimScheduler);
@@ -28,6 +29,7 @@ internal static class RuntimeV2Tests
         await runner.Run("reentrant player loop disposal drains queued work before the current item", FrameDispose);
         await runner.Run("frame and predicate waits observe the selected tick and token", GameplayWaits);
         await runner.Run("realtime delay polling preserves registration and slot generations", RealtimeDelayControl);
+        await runner.Run("parked .NET delays wake for earlier work and drain on replacement", DeadlineWake);
         await runner.Run("concurrent player loop shutdown preserves the running callback state", ConcurrentFrameDispose);
         await runner.Run("surviving frame work preserves cursor ownership across resize and shutdown", ConcurrentSurvivorFrameDispose);
         await runner.Run("a late WhenAny loser and idle runner release the winner", WinnerCanBeCollected);
@@ -329,6 +331,51 @@ internal static class RuntimeV2Tests
         frame.GetResult();
     }
 
+    private static void DeadlineWake()
+    {
+        const PlayerLoopTiming timing = PlayerLoopTiming.DotNet;
+        var pump = new ManagedPlayerLoop(timerDriven: true);
+        PlayerLoopHelper.SetStrategy(timing, pump);
+        try
+        {
+            var distant = LuminTask.Delay(int.MaxValue);
+            var infinite = LuminTask.Delay(Timeout.Infinite);
+            pump.RunCore();
+            // Retiring distant handles before their deadlines must not accumulate scheduler entries.
+            long parkedBytes = LuminTaskSource.GetStorageStatistics().SchedulerArrayBytes;
+            for (int i = 0; i < 128; i++)
+            {
+                var retired = LuminTask.Delay(Timeout.Infinite);
+                retired.SetResult();
+                retired.GetResult();
+            }
+            Assert.Equal(parkedBytes, LuminTaskSource.GetStorageStatistics().SchedulerArrayBytes);
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            var earlier = LuminTask.Delay(32).AsValueTask().AsTask();
+            earlier.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+            Assert.True(clock.ElapsedMilliseconds >= 32);
+            using var fired = new ManualResetEventSlim();
+            pump.AddContinuation(fired.Set);
+            Assert.True(fired.Wait(5000));
+            using var cancel = new CancellationTokenSource();
+            var canceled = LuminTask.Delay(60000, cancellationToken: cancel.Token).AsValueTask().AsTask();
+            cancel.Cancel();
+            try { canceled.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult(); Assert.Fail("expected cancellation"); }
+            catch (OperationCanceledException ex) { Assert.Equal(cancel.Token, ex.CancellationToken); }
+
+            distant.SetResult();
+            distant.GetResult();
+            var reused = LuminTaskSource.Create(out var handle);
+            LuminTaskSource.Trim();
+            pump.Dispose();
+            Assert.True(infinite.SuppressCancellationThrow().GetResult());
+            Assert.False(reused.IsCompleted);
+            LuminTaskSource.SetResult(handle);
+            reused.GetResult();
+        }
+        finally { PlayerLoopHelper.SetStrategy(timing, new ManagedPlayerLoop(timerDriven: true)); }
+    }
+
     private static void RealtimeDelayControl()
     {
         using var pump = new ManagedPlayerLoop();
@@ -432,6 +479,60 @@ internal static class RuntimeV2Tests
         static void Seed<T>()
         {
             for (int i = 0; i < 8; i++) LuminTaskIdleCache.Return(new Node<T>(), charge);
+        }
+    }
+
+    private static async LuminTask<string> MixedAwait(LuminTask<string> input, ImmediateAwaiter? external)
+    {
+        var text = await input;
+        if (external != null) await external;
+        return text;
+    }
+
+    private static void MixedRunnerCharges()
+    {
+        const int width = 12;
+        var handles = new ulong[width];
+        var jobs = new LuminTask<string>[width];
+        var external = new ImmediateAwaiter();
+        int budget = LuminTaskIdleCache.MaxIdleObjectBytes;
+        int Batch(int externalCount)
+        {
+            for (int i = 0; i < width; i++)
+                jobs[i] = MixedAwait(LuminTaskSource.Create<string>(out handles[i]), i < externalCount ? external : null);
+            Assert.Equal(0, LuminTaskSource.GetStorageStatistics().IdleObjectBytes);
+            for (int i = 0; i < width; i++)
+            {
+                LuminTaskSource.SetResult(handles[i], "delivered");
+                Assert.Equal("delivered", jobs[i].GetResult());
+            }
+            return LuminTaskSource.GetStorageStatistics().IdleObjectBytes;
+        }
+
+        try
+        {
+            LuminTaskSource.Trim();
+            int direct = Batch(0);
+            LuminTaskSource.Trim();
+            int delegated = Batch(width);
+            Assert.True(delegated > direct);
+            LuminTaskSource.Trim();
+            Assert.Equal((direct + delegated) / 2, Batch(width / 2));
+            Assert.Equal(delegated, Batch(width));
+
+            // Return more runners than fit. Eviction and the next rent must both
+            // subtract the evicted node's actual charge from a mixed bucket.
+            LuminTaskIdleCache.MaxIdleObjectBytes = direct;
+            for (int i = 0; i < 4; i++)
+            {
+                Batch(width / 2);
+                Assert.True(LuminTaskIdleCache.RetainedBytes <= direct);
+            }
+        }
+        finally
+        {
+            LuminTaskSource.Trim();
+            LuminTaskIdleCache.MaxIdleObjectBytes = budget;
         }
     }
 

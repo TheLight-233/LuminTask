@@ -7,7 +7,7 @@
 | Task value | A zero handle holds synchronous success. A pending task transfers single-consumption ownership with its slot identity. |
 | Global source | One non-generic source owns the slot protocol. A 48-bit generation distinguishes uses of an index. Pages have 32 slots, with at most 32,767 leased slots. |
 | Result layout | Values up to 16 B without references stay inline. References are tracked by the GC. Large or reference-containing structures use typed cells. |
-| Async builder | Suspended state machines use a typed runner and a reusable callback. The callback lease protects the runner during reentrancy and cross-thread completion. |
+| Async builder | A pending, uncaptured LuminTask stores the awaiting runner directly in its slot. Other awaiters can request a lazily bound callback. Each outstanding resume owns a runner lease across reentrancy and cross-thread completion. |
 | Publication | Publish outcomes before continuations. Run callbacks outside allocator, cache and slot gates. A late producer cannot publish into a recycled source. |
 | Storage | Idle objects and the type index share the 64 KiB default budget. Live slots and scheduler arrays are tracked separately. Trim releases idle pages, cache entries and idle scheduler storage. |
 | Dependencies | Core and AsyncEx use managed assemblies with `ref` and `Unsafe`. Unity owns engine objects, subscriptions and scheduling. |

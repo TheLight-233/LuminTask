@@ -1,6 +1,7 @@
 using System;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using LuminThread.CompilerServices;
 
 namespace LuminThread.Utility;
 
@@ -107,7 +108,7 @@ public static class LuminTaskIdleCache
         if (bucket.Key == 0) return null;
         var node = bucket.Head!;
         var next = node.CacheNext;
-        _bytes -= bucket.Charge & ChargeMask;
+        _bytes -= ChargeOf(bucket.Charge, node);
         if (next == null) RemoveEmpty(table, i);
         else
         {
@@ -199,10 +200,23 @@ public static class LuminTaskIdleCache
             _bucketCount++;
         }
         else if ((bucket.Charge & ChargeMask) != charge)
-            throw new InvalidOperationException("Cache charges must be constant per concrete type.");
+        {
+            // A single state machine can take either a direct or a delegate-based await.
+            // Only a mixed bucket needs to read individual runner charges on removal.
+            if (node is not StateMachineBox)
+                throw new InvalidOperationException("Cache charges must be constant per concrete type.");
+            bucket.Charge &= RecentlyUsed;
+        }
         node.CacheNext = bucket.Head;
         bucket.Head = node;
         return true;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int ChargeOf(int bucketCharge, ILuminCacheNode node)
+    {
+        int charge = bucketCharge & ChargeMask;
+        return charge != 0 ? charge : ((StateMachineBox)node).IdleCharge;
     }
 
     // Give a recently rented chain a second pass before evicting a cached node.
@@ -231,7 +245,7 @@ public static class LuminTaskIdleCache
             node.CacheNext = null;
             if (next == null) RemoveEmpty(table, index);
             else bucket.Head = next;
-            _bytes -= previous;
+            _bytes -= ChargeOf(previous, node);
             if (charge <= _limit - _bytes - _indexBytes) return true;
         }
         return false;

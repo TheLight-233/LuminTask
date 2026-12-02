@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <PublishAot Condition="'$(SuspensionAot)' == 'true'">true</PublishAot>
+    <DefineConstants>$(DefineConstants);BUSINESS_LUMIN</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/LuminTask/LuminTask.csproj" Condition="'$(LuminCoreAssembly)' == ''" />
+    <Reference Include="LuminTask" HintPath="$(LuminCoreAssembly)" Condition="'$(LuminCoreAssembly)' != ''" />
+    <Compile Include="../LuminTask.BusinessWorkloads/BusinessWorkload.cs" />
+    <Compile Include="../LuminTask.BusinessWorkloads/BusinessFlows.cs" />
+  </ItemGroup>
+</Project>

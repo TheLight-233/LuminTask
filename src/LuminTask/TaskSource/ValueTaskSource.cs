@@ -1,5 +1,7 @@
 using System;
 using System.Runtime.CompilerServices;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Threading.Tasks.Sources;
 
 namespace LuminThread.TaskSource;
@@ -33,8 +35,8 @@ public sealed class ValueTaskSource : IValueTaskSource
     public void GetResult(short token) => LuminTaskSource.ConsumeVoid(_handle);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void OnCompleted(Action<object> continuation, object state, short token, ValueTaskSourceOnCompletedFlags flags)
-        => LuminTaskSource.OnCompleted(_handle, continuation, state);
+    public void OnCompleted(Action<object?> continuation, object? state, short token, ValueTaskSourceOnCompletedFlags flags)
+        => ValueTaskContinuation.Register(_handle, continuation, state, flags);
 }
 
 public sealed class ValueTaskSource<T> : IValueTaskSource<T>
@@ -54,6 +56,71 @@ public sealed class ValueTaskSource<T> : IValueTaskSource<T>
     public T GetResult(short token) => LuminTaskResultBridge.Get<T>(_handle);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void OnCompleted(Action<object> continuation, object state, short token, ValueTaskSourceOnCompletedFlags flags)
-        => LuminTaskSource.OnCompleted(_handle, continuation, state);
+    public void OnCompleted(Action<object?> continuation, object? state, short token, ValueTaskSourceOnCompletedFlags flags)
+        => ValueTaskContinuation.Register(_handle, continuation, state, flags);
+}
+
+// Shared by all result types. Only registration with an actual context needs a carrier.
+internal sealed class ValueTaskContinuation
+{
+    private readonly Action<object?> _callback;
+    private readonly object? _state, _scheduler;
+    private readonly ExecutionContext? _execution;
+
+    private ValueTaskContinuation(Action<object?> callback, object? state, object? scheduler, ExecutionContext? execution)
+        => (_callback, _state, _scheduler, _execution) = (callback, state, scheduler, execution);
+
+    internal static void Register(ulong handle, Action<object?> callback, object? state, ValueTaskSourceOnCompletedFlags flags)
+    {
+        if (callback == null) throw new ArgumentNullException(nameof(callback));
+        if (flags != ValueTaskSourceOnCompletedFlags.None)
+        {
+            object? scheduler = null;
+            if ((flags & ValueTaskSourceOnCompletedFlags.UseSchedulingContext) != 0)
+            {
+                var sync = SynchronizationContext.Current;
+                if (sync != null && sync.GetType() != typeof(SynchronizationContext)) scheduler = sync;
+                else if (TaskScheduler.Current != TaskScheduler.Default) scheduler = TaskScheduler.Current;
+            }
+            var execution = (flags & ValueTaskSourceOnCompletedFlags.FlowExecutionContext) != 0
+                ? ExecutionContext.Capture() : null;
+            if (scheduler != null || execution != null)
+            {
+                state = new ValueTaskContinuation(callback, state, scheduler, execution);
+                callback = static s => ((ValueTaskContinuation)s!).Dispatch();
+            }
+        }
+        LuminTaskSource.RegisterValueTask(handle, callback, state);
+    }
+
+    private void Dispatch()
+    {
+        if (_scheduler == null) { Run(); return; }
+        // Post and StartNew can themselves flow the caller's context, including on
+        // late registration. Apply only the context captured for this continuation.
+        if (ExecutionContext.IsFlowSuppressed()) Post();
+        else
+        {
+            using (ExecutionContext.SuppressFlow()) Post();
+        }
+    }
+
+    private void Post()
+    {
+        if (_scheduler is SynchronizationContext sync)
+            sync.Post(static s => ((ValueTaskContinuation)s!).Run(), this);
+        else
+            Task.Factory.StartNew(static s => ((ValueTaskContinuation)s!).Run(), this, CancellationToken.None,
+                TaskCreationOptions.DenyChildAttach, (TaskScheduler)_scheduler!);
+    }
+
+    private void Run()
+    {
+        if (_execution == null) LuminTaskSource.Invoke(_callback, _state);
+        else ExecutionContext.Run(_execution, static s =>
+        {
+            var pending = (ValueTaskContinuation)s!;
+            LuminTaskSource.Invoke(pending._callback, pending._state);
+        }, this);
+    }
 }

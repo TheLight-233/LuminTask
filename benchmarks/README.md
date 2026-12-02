@@ -12,6 +12,8 @@
 | Mixed | 每四单有一单走三次真实挂起，其余同步完成 |
 | FanOut | 并行启动两个分支，先完成右分支，再完成左分支并汇合 |
 
+固定两次外部等待的 1、2、4、8 层订单、跨线程发布、定时等待和 ValueTask 转换有独立的分段基准。[运行方法与测量结果](suspension.md)
+
 CoreCLR 默认 .NET 11，比较启用 Runtime Async 的原生 Task、LuminTask 和 UniTask。业务在当前线程按设定的响应顺序显式发布输入完成。自检也用传统 Task 编译同一份源码，校验编译模式、挂起边界、结果、0 B 分配和活动槽。可用 `-BenchmarkFilter '*ManagedLoopBenchmark*'` 或 `-Mode Compare -CaseFilter Frame` 单独测托管 PlayerLoop。此诊断等待 1+2 或 2+1 帧，在第三次 tick 消费。原生 Task 和 UniTask 由固定缓冲区驱动，同样在指定 tick 发布。
 
 ```powershell

@@ -18,9 +18,7 @@ namespace LuminThread;
 [AsyncMethodBuilder(typeof(LuminTask))]
 [StructLayout(LayoutKind.Sequential)]
 public partial struct LuminTask : ICriticalNotifyCompletion
-#if !NETSTANDARD2_1
     , ILuminTaskAwaiter
-#endif
 {
     internal LuminTaskHandle _handle;
 
@@ -74,6 +72,8 @@ public partial struct LuminTask : ICriticalNotifyCompletion
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public readonly void UnsafeOnCompleted(Action continuation) => OnCompleted(continuation);
+
+    readonly int ILuminTaskAwaiter.HandleOffset => 0;
 
     public readonly LuminTaskStatus Status
     {
@@ -183,20 +183,17 @@ public partial struct LuminTask : ICriticalNotifyCompletion
         where TAwaiter : ICriticalNotifyCompletion
         where TStateMachine : IAsyncStateMachine
     {
+        int offset = AwaiterLayout<TAwaiter>.HandleOffset;
         int initialOwners = 0;
         if (_handle == 0)
         {
             _handle = RentSlot();
-#if NETSTANDARD2_1
-            // One shared registration path on IL2CPP, with no per-awaiter type lookup.
-            initialOwners = 2;
-#else
-            initialOwners = AwaiterLease<TAwaiter>.InitialOwners;
-#endif
+            initialOwners = offset >= 0 ? 1 : 2;
         }
         var runner = StateMachineBox<TStateMachine>.Bind(_handle, ref stateMachine, initialOwners);
-        try { awaiter.UnsafeOnCompleted(runner.MoveNextAction); }
-        finally { if (initialOwners == 2) runner.Exit(); }
+        if (offset >= 0) LuminTaskSource.RegisterRunner(AwaiterLayout<TAwaiter>.ReadHandle(ref awaiter, offset), runner);
+        else if (initialOwners == 2) runner.RegisterWithLease(ref awaiter);
+        else awaiter.UnsafeOnCompleted(runner.MoveNextAction);
     }
 }
 
@@ -209,9 +206,7 @@ internal struct PackedTaskHandle
 [AsyncMethodBuilder(typeof(LuminTask<>))]
 [StructLayout(LayoutKind.Sequential)]
 public partial struct LuminTask<T> : ICriticalNotifyCompletion
-#if !NETSTANDARD2_1
     , ILuminTaskAwaiter
-#endif
 {
     // Keep T naturally aligned. A ulong would round even the stride of a Wasm32
     // task<int> array up to a multiple of eight. The source validates all 64 bits.
@@ -276,6 +271,9 @@ public partial struct LuminTask<T> : ICriticalNotifyCompletion
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public readonly void UnsafeOnCompleted(Action continuation) => OnCompleted(continuation);
+
+    int ILuminTaskAwaiter.HandleOffset => (int)Unsafe.ByteOffset(
+        ref Unsafe.As<LuminTask<T>, byte>(ref this), ref Unsafe.As<ulong, byte>(ref _storedHandle.Value));
 
     public readonly LuminTaskStatus Status
     {
@@ -391,18 +389,16 @@ public partial struct LuminTask<T> : ICriticalNotifyCompletion
         where TAwaiter : ICriticalNotifyCompletion
         where TStateMachine : IAsyncStateMachine
     {
+        int offset = AwaiterLayout<TAwaiter>.HandleOffset;
         int initialOwners = 0;
         if (_handle == 0)
         {
             _handle = LuminTaskResultBridge.Rent<T>();
-#if NETSTANDARD2_1
-            initialOwners = 2;
-#else
-            initialOwners = AwaiterLease<TAwaiter>.InitialOwners;
-#endif
+            initialOwners = offset >= 0 ? 1 : 2;
         }
         var runner = StateMachineBox<TStateMachine>.Bind(_handle, ref stateMachine, initialOwners);
-        try { awaiter.UnsafeOnCompleted(runner.MoveNextAction); }
-        finally { if (initialOwners == 2) runner.Exit(); }
+        if (offset >= 0) LuminTaskSource.RegisterRunner(AwaiterLayout<TAwaiter>.ReadHandle(ref awaiter, offset), runner);
+        else if (initialOwners == 2) runner.RegisterWithLease(ref awaiter);
+        else awaiter.UnsafeOnCompleted(runner.MoveNextAction);
     }
 }

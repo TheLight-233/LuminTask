@@ -67,6 +67,8 @@ public static class BasicTests
         await r.Run("Pending Task bridge flows registration context and preserves cancellation fallback", PendingTaskConversion);
         await r.Run("Source-backed ValueTask is consumed once on every outcome", SourceBackedConversion);
         await r.Run("ValueTask bridge honors execution context policy at registration", ValueTaskBridgeContext);
+        await r.Run("pending ValueTask adapters honor scheduling and flow independently", AdapterContexts.Flags);
+        await r.Run("pending ValueTask adapter falls back to the current TaskScheduler", AdapterContexts.Scheduler);
         await r.Run("ValueTask conversions preserve results", ValueTaskConversions);
         await r.Run("CancellationToken.WaitAsync supports success/canceled modes", CancellationTokenWaitAsync);
         await r.Run("Never tasks use independent slots", NeverTasksUseIndependentSlots);

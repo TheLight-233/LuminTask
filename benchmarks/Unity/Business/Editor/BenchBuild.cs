@@ -20,7 +20,8 @@ public static class BenchBuild
             if (arguments[i] == "-benchBuildOut") output = arguments[i + 1];
         if (output == null) throw new ArgumentException("-benchBuildOut is required");
 
-        PlayerSettings.SetScriptingBackend(namedTarget, ScriptingImplementation.IL2CPP);
+        PlayerSettings.SetScriptingBackend(namedTarget, Array.IndexOf(arguments, "-benchMono") >= 0
+            ? ScriptingImplementation.Mono2x : ScriptingImplementation.IL2CPP);
         PlayerSettings.SetManagedStrippingLevel(namedTarget, ManagedStrippingLevel.High);
         PlayerSettings.SetIl2CppCodeGeneration(namedTarget, Il2CppCodeGeneration.OptimizeSize);
         PlayerSettings.SetIl2CppCompilerConfiguration(namedTarget, Il2CppCompilerConfiguration.Release);

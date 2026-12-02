@@ -21,12 +21,21 @@ public partial struct LuminTask
         if (millisecondsDelay == 0)
             return CompletedTask();
 
-        var handle = RentTimerSlot(Stopwatch.GetTimestamp(), DelayPromise.MillisecondsToStopwatchTicks(millisecondsDelay));
+        long start = Stopwatch.GetTimestamp();
+        long duration = DelayPromise.MillisecondsToStopwatchTicks(millisecondsDelay);
+        var handle = RentTimerSlot(start, duration);
 
         if (cancelImmediately && cancellationToken.CanBeCanceled)
             AttachCancellation(handle, cancellationToken);
 
-        PlayerLoopHelper.Schedule(loopTiming, new LuminTaskState(handle, cancellationToken), DelayPromise.MoveNextAction);
+        var state = new LuminTaskState(handle, cancellationToken);
+#if NET8_0_OR_GREATER
+        if (loopTiming == PlayerLoopTiming.DotNet && !cancellationToken.CanBeCanceled &&
+            (millisecondsDelay >= 16 || millisecondsDelay == Timeout.Infinite))
+            PlayerLoopHelper.ScheduleDeadline(state, duration == long.MaxValue ? long.MaxValue : start + duration);
+        else
+#endif
+            PlayerLoopHelper.Schedule(loopTiming, state, DelayPromise.MoveNextAction);
 
         return new LuminTask(handle);
     }

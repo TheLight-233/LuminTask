@@ -45,6 +45,8 @@ public sealed partial class SmokeEntry : MonoBehaviour
         await LuminTask.DelayFrame(2, PlayerLoopTiming.LastUpdate);
         Check(Time.frameCount > start, "DelayFrame completed in the original frame");
         await LuminTask.Delay(2, PlayerLoopTiming.Update);
+        await CheckValueTaskContext();
+        CheckRunnerLayout();
         var asset = await Resources.LoadAsync<TextAsset>("lumin-smoke").ToLuminTask();
         Check(asset is TextAsset text && text.text == "lumin", "ResourceRequest result");
 
@@ -54,6 +56,51 @@ public sealed partial class SmokeEntry : MonoBehaviour
     }
 
     partial void CheckOptionalAdapters();
+
+    private struct Inventory
+    {
+        internal string Item;
+        internal long Count;
+    }
+
+    private static async LuminTask<string> ReadInventory(LuminTask<Inventory> inventory, LuminTask ready)
+    {
+        var result = await inventory;
+        await ready;
+        Check(result.Count == 3, "Runner lost the managed payload across suspension");
+        return result.Item;
+    }
+
+    private static void CheckRunnerLayout()
+    {
+        var input = LuminTaskSource.Create<Inventory>(out var item);
+        var ready = LuminTaskSource.Create(out var signal);
+        var result = ReadInventory(input, ready);
+        LuminTaskSource.SetResult(item, new Inventory { Item = "map", Count = 3 });
+        Check(!result.IsCompleted, "Runner skipped its second suspension");
+        LuminTaskSource.SetResult(signal);
+        Check(result.GetResult() == "map", "Runner resumed with the wrong reference result");
+    }
+
+    private static async LuminTask CheckValueTaskContext()
+    {
+        var local = new AsyncLocal<int> { Value = 7 };
+        int main = Thread.CurrentThread.ManagedThreadId;
+        var value = LuminTaskSource.Create<int>(out var handle).AsValueTask();
+        var resumed = LuminTaskSource.Create<bool>(out var delivery);
+        value.GetAwaiter().OnCompleted(() =>
+        {
+            bool correct = Thread.CurrentThread.ManagedThreadId == main && local.Value == 7;
+            LuminTaskSource.SetResult(delivery, value.GetAwaiter().GetResult() == 11 && correct);
+        });
+        local.Value = 9;
+#if UNITY_WEBGL && !UNITY_EDITOR
+        LuminTaskSource.SetResult(handle, 11);
+#else
+        ThreadPool.UnsafeQueueUserWorkItem(_ => LuminTaskSource.SetResult(handle, 11), null);
+#endif
+        Check(await resumed, "ValueTask registration context");
+    }
 
     private static async LuminTask CheckEvents()
     {
