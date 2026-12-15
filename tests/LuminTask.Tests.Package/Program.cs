@@ -56,7 +56,7 @@ static LuminTask<(string, long)> StartRead(out ulong handle)
 static async LuminTask<(string, long)> Read(LuminTask<(string, long)> source)
 {
     var result = await source;
-    await LuminTask.DelayFrame(1);
+    await LuminTask.DelayFrame(1, PlayerLoopTiming.Update);
     return result;
 }
 

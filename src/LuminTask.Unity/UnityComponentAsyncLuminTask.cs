@@ -22,7 +22,7 @@ namespace LuminThread.Unity
         public static LuminTask PlayAsync(
             this AudioSource audioSource,
             CancellationToken cancellationToken = default,
-            PlayerLoopTiming timing = PlayerLoopTiming.Update)
+            PlayerLoopTiming timing = PlayerLoopTiming.Default)
         {
             if (audioSource == null)
                 throw new ArgumentNullException(nameof(audioSource));
@@ -45,7 +45,7 @@ namespace LuminThread.Unity
             this AudioSource audioSource,
             AudioClip clip,
             CancellationToken cancellationToken = default,
-            PlayerLoopTiming timing = PlayerLoopTiming.Update)
+            PlayerLoopTiming timing = PlayerLoopTiming.Default)
         {
             if (audioSource == null)
                 throw new ArgumentNullException(nameof(audioSource));
@@ -152,7 +152,7 @@ namespace LuminThread.Unity
             this Animator animator,
             int layer = 0,
             CancellationToken cancellationToken = default,
-            PlayerLoopTiming timing = PlayerLoopTiming.Update)
+            PlayerLoopTiming timing = PlayerLoopTiming.Default)
         {
             if (animator == null)
                 throw new ArgumentNullException(nameof(animator));
@@ -171,7 +171,7 @@ namespace LuminThread.Unity
             string stateName,
             int layer = 0,
             CancellationToken cancellationToken = default,
-            PlayerLoopTiming timing = PlayerLoopTiming.Update)
+            PlayerLoopTiming timing = PlayerLoopTiming.Default)
         {
             if (animator == null)
                 throw new ArgumentNullException(nameof(animator));
@@ -308,7 +308,7 @@ namespace LuminThread.Unity
             this ParticleSystem particleSystem,
             bool withChildren = true,
             CancellationToken cancellationToken = default,
-            PlayerLoopTiming timing = PlayerLoopTiming.Update)
+            PlayerLoopTiming timing = PlayerLoopTiming.Default)
         {
             if (particleSystem == null)
                 throw new ArgumentNullException(nameof(particleSystem));
@@ -426,7 +426,7 @@ namespace LuminThread.Unity
         public static LuminTask PlayAsync(
             this VideoPlayer videoPlayer,
             CancellationToken cancellationToken = default,
-            PlayerLoopTiming timing = PlayerLoopTiming.Update)
+            PlayerLoopTiming timing = PlayerLoopTiming.Default)
         {
             if (videoPlayer == null)
                 throw new ArgumentNullException(nameof(videoPlayer));

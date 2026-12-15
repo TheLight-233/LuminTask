@@ -52,7 +52,7 @@ public static class EnumeratorAsyncLuminTask
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static LuminTask ToLuminTask(this IEnumerator enumerator, PlayerLoopTiming timing = PlayerLoopTiming.Update, CancellationToken cancellationToken = default(CancellationToken))
+    public static LuminTask ToLuminTask(this IEnumerator enumerator, PlayerLoopTiming timing = PlayerLoopTiming.Default, CancellationToken cancellationToken = default(CancellationToken))
     {
         if (enumerator == null)
             throw new ArgumentNullException(nameof(enumerator));

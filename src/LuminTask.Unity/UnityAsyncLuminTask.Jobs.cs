@@ -19,7 +19,7 @@ namespace LuminThread.Unity
             return JobHandlePromise.Create(jobHandle, PlayerLoopTiming.Update, CancellationToken.None).GetAwaiter();
         }
 
-        public static LuminTask ToLuminTask(this JobHandle jobHandle, PlayerLoopTiming timing = PlayerLoopTiming.Update, CancellationToken cancellationToken = default)
+        public static LuminTask ToLuminTask(this JobHandle jobHandle, PlayerLoopTiming timing = PlayerLoopTiming.Default, CancellationToken cancellationToken = default)
         {
             return JobHandlePromise.Create(jobHandle, timing, cancellationToken);
         }

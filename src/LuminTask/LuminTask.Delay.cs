@@ -12,8 +12,9 @@ public partial struct LuminTask
 {
     [DebuggerHidden]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static LuminTask Delay(int millisecondsDelay, PlayerLoopTiming loopTiming = PlayerLoopTiming.DotNet, CancellationToken cancellationToken = default, bool cancelImmediately = false)
+    public static LuminTask Delay(int millisecondsDelay, PlayerLoopTiming loopTiming = PlayerLoopTiming.Default, CancellationToken cancellationToken = default, bool cancelImmediately = false)
     {
+        loopTiming = PlayerLoopHelper.ResolveTiming(loopTiming);
         if (millisecondsDelay < System.Threading.Timeout.Infinite)
             throw new ArgumentOutOfRangeException(nameof(millisecondsDelay));
         if (cancellationToken.IsCancellationRequested)
@@ -51,7 +52,7 @@ public partial struct LuminTask
 
     [DebuggerHidden]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static LuminTask Delay(TimeSpan delay, PlayerLoopTiming loopTiming = PlayerLoopTiming.DotNet, CancellationToken cancellationToken = default, bool cancelImmediately = false)
+    public static LuminTask Delay(TimeSpan delay, PlayerLoopTiming loopTiming = PlayerLoopTiming.Default, CancellationToken cancellationToken = default, bool cancelImmediately = false)
     {
         if (delay == System.Threading.Timeout.InfiniteTimeSpan)
             return Delay(System.Threading.Timeout.Infinite, loopTiming, cancellationToken, cancelImmediately);

@@ -32,12 +32,27 @@ namespace LuminThread
         TimeUpdate = 14,
         LastTimeUpdate = 15,
 
-        DotNet = 16
+        DotNet = 16,
+
+        /// <summary>Uses <see cref="PlayerLoopHelper.DefaultTiming"/>; intended for omitted arguments.</summary>
+        Default = 255
     }
 
     public static partial class PlayerLoopHelper
     {
         public const int LoopTimingCount = 17;
+
+        /// <summary>
+        /// Timing used by APIs whose <see cref="PlayerLoopTiming"/> argument is omitted. Defaults to
+        /// <see cref="PlayerLoopTiming.DotNet"/>; the Unity adapter selects <see cref="PlayerLoopTiming.Update"/>
+        /// at startup when it is still <see cref="PlayerLoopTiming.DotNet"/>, and applications may override it
+        /// once during startup.
+        /// </summary>
+        public static PlayerLoopTiming DefaultTiming = PlayerLoopTiming.DotNet;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static PlayerLoopTiming ResolveTiming(PlayerLoopTiming timing)
+            => timing == PlayerLoopTiming.Default ? DefaultTiming : timing;
 
         public static int MainThreadId
         {
@@ -81,9 +96,10 @@ namespace LuminThread
 
         public static void AddAction(PlayerLoopTiming timing, LuminTaskState state, MoveNext moveNext)
         {
-            var strategy = Volatile.Read(ref EnsureStrategies()[(byte)timing]);
+            var resolved = ResolveTiming(timing);
+            var strategy = Volatile.Read(ref EnsureStrategies()[(byte)resolved]);
             if (strategy is null)
-                ThrowInvalidLoopTiming(timing);
+                ThrowInvalidLoopTiming(resolved);
             strategy!.AddAction(state, moveNext);
         }
 
@@ -121,9 +137,10 @@ namespace LuminThread
 
         public static void AddContinuation(PlayerLoopTiming timing, Action continuation)
         {
-            var strategy = Volatile.Read(ref EnsureStrategies()[(byte)timing]);
+            var resolved = ResolveTiming(timing);
+            var strategy = Volatile.Read(ref EnsureStrategies()[(byte)resolved]);
             if (strategy is null)
-                ThrowInvalidLoopTiming(timing);
+                ThrowInvalidLoopTiming(resolved);
             strategy!.AddContinuation(continuation);
         }
 

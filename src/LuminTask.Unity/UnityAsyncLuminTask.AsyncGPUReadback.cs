@@ -27,7 +27,7 @@ namespace LuminThread.Unity
             return ToLuminTask(asyncOperation, cancellationToken: cancellationToken, cancelImmediately: cancelImmediately);
         }
 
-        public static LuminTask<AsyncGPUReadbackRequest> ToLuminTask(this AsyncGPUReadbackRequest asyncOperation, PlayerLoopTiming timing = PlayerLoopTiming.Update, CancellationToken cancellationToken = default, bool cancelImmediately = false)
+        public static LuminTask<AsyncGPUReadbackRequest> ToLuminTask(this AsyncGPUReadbackRequest asyncOperation, PlayerLoopTiming timing = PlayerLoopTiming.Default, CancellationToken cancellationToken = default, bool cancelImmediately = false)
         {
             if (asyncOperation.done) 
                 return LuminTask.FromResult(asyncOperation);

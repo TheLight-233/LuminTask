@@ -2,15 +2,15 @@
 
 ## Wait and compose
 
-Use `LuminThread` for core APIs and `LuminThread.Unity` for Unity adapters. Explicitly choose a Unity `PlayerLoopTiming` when the continuation needs the Unity thread. On threaded .NET hosts the default `DotNet` timing uses the timer pump. The Unity WebGL player integrates that timing into its main loop.
+Use `LuminThread` for core APIs and `LuminThread.Unity` for Unity adapters. APIs with an omitted timing resolve through `PlayerLoopHelper.DefaultTiming`: `DotNet` (the timer pump) on .NET hosts, and `Update` once the Unity adapter has initialized. Applications may override the field once at startup. Explicitly pass a `PlayerLoopTiming` when a call needs a different phase. The Unity WebGL player integrates the `DotNet` timing into its main loop.
 
 ```csharp
-await LuminTask.Yield(PlayerLoopTiming.Update);
-await LuminTask.DelayFrame(3, PlayerLoopTiming.Update, cancellationToken);
-await LuminTask.WaitUntil(state, static s => s.Ready, PlayerLoopTiming.Update, cancellationToken);
+await LuminTask.Yield();                                        // DefaultTiming
+await LuminTask.DelayFrame(3, cancellationToken: cancellationToken);
+await LuminTask.WaitUntil(state, static s => s.Ready, cancellationToken: cancellationToken);
 
 var (inventory, profile) = await LuminTask.WhenAll(LoadInventory(), LoadProfile());
-bool canceled = await LuminTask.DelayFrame(1, PlayerLoopTiming.Update, cancellationToken)
+bool canceled = await LuminTask.DelayFrame(1, cancellationToken: cancellationToken)
     .SuppressCancellationThrow();
 ```
 

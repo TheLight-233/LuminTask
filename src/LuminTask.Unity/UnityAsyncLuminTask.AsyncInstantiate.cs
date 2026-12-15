@@ -29,7 +29,7 @@ namespace LuminThread.Unity
             return ToLuminTask(asyncOperation, cancellationToken: cancellationToken, cancelImmediately: cancelImmediately);
         }
 
-        public static LuminTask<UnityEngine.Object[]> ToLuminTask(this AsyncInstantiateOperation asyncOperation, IProgress<float> progress = null, PlayerLoopTiming timing = PlayerLoopTiming.Update, CancellationToken cancellationToken = default, bool cancelImmediately = false)
+        public static LuminTask<UnityEngine.Object[]> ToLuminTask(this AsyncInstantiateOperation asyncOperation, IProgress<float> progress = null, PlayerLoopTiming timing = PlayerLoopTiming.Default, CancellationToken cancellationToken = default, bool cancelImmediately = false)
         {
             if (asyncOperation == null)
                 throw new ArgumentNullException(nameof(asyncOperation));
@@ -52,7 +52,7 @@ namespace LuminThread.Unity
             return ToLuminTask(asyncOperation, cancellationToken: cancellationToken, cancelImmediately: cancelImmediately);
         }
 
-        public static LuminTask<T[]> ToLuminTask<T>(this AsyncInstantiateOperation<T> asyncOperation, IProgress<float> progress = null, PlayerLoopTiming timing = PlayerLoopTiming.Update, CancellationToken cancellationToken = default, bool cancelImmediately = false)
+        public static LuminTask<T[]> ToLuminTask<T>(this AsyncInstantiateOperation<T> asyncOperation, IProgress<float> progress = null, PlayerLoopTiming timing = PlayerLoopTiming.Default, CancellationToken cancellationToken = default, bool cancelImmediately = false)
             where T : UnityEngine.Object
         {
             if (asyncOperation == null)

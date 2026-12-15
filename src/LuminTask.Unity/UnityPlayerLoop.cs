@@ -104,6 +104,11 @@ namespace LuminThread.Unity
             if (Interlocked.Exchange(ref s_initialized, 1) != 0)
                 return;
 
+            // Frame-loop scheduling is the natural Unity default; APIs whose timing argument is
+            // omitted resolve through this field. Applications may override it during startup.
+            if (PlayerLoopHelper.DefaultTiming == PlayerLoopTiming.DotNet)
+                PlayerLoopHelper.DefaultTiming = PlayerLoopTiming.Update;
+
             try
             {
                 if (SynchronizationContext.Current != null)

@@ -208,8 +208,8 @@ namespace LuminTaskBenchmarks
         {
             int first = FirstDelay(index);
 #if BUSINESS_LUMIN
-            await LuminTask.DelayFrame(first);
-            await LuminTask.DelayFrame(SecondDelay(index));
+            await LuminTask.DelayFrame(first, PlayerLoopTiming.Update);
+            await LuminTask.DelayFrame(SecondDelay(index), PlayerLoopTiming.Update);
 #else
             await Delay(first);
             await Delay(SecondDelay(index));

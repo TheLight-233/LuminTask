@@ -10,7 +10,7 @@ namespace LuminThread;
 public partial struct LuminTask
 {
     /// <summary>Yields to the selected player-loop timing for the requested number of frames.</summary>
-    public static LuminTask DelayFrame(int frameCount, PlayerLoopTiming timing = PlayerLoopTiming.Update, CancellationToken cancellationToken = default)
+    public static LuminTask DelayFrame(int frameCount, PlayerLoopTiming timing = PlayerLoopTiming.Default, CancellationToken cancellationToken = default)
     {
         if (frameCount < 0) throw new ArgumentOutOfRangeException(nameof(frameCount));
         if (cancellationToken.IsCancellationRequested) return FromCanceled(cancellationToken);

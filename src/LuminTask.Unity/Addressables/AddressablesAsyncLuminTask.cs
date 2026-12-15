@@ -26,7 +26,7 @@ namespace LuminThread.Unity
             return ToLuminTask(handle, cancellationToken: cancellationToken, cancelImmediately: cancelImmediately, autoReleaseWhenCanceled: autoReleaseWhenCanceled);
         }
 
-        public static LuminTask ToLuminTask(this AsyncOperationHandle handle, IProgress<float> progress = null, PlayerLoopTiming timing = PlayerLoopTiming.Update, CancellationToken cancellationToken = default, bool cancelImmediately = false, bool autoReleaseWhenCanceled = false)
+        public static LuminTask ToLuminTask(this AsyncOperationHandle handle, IProgress<float> progress = null, PlayerLoopTiming timing = PlayerLoopTiming.Default, CancellationToken cancellationToken = default, bool cancelImmediately = false, bool autoReleaseWhenCanceled = false)
         {
             if (cancellationToken.IsCancellationRequested) return LuminTask.FromCanceled(cancellationToken);
 
@@ -229,7 +229,7 @@ struct PromiseState
             return ToLuminTask(handle, cancellationToken: cancellationToken, cancelImmediately: cancelImmediately, autoReleaseWhenCanceled: autoReleaseWhenCanceled);
         }
 
-        public static LuminTask<T> ToLuminTask<T>(this AsyncOperationHandle<T> handle, IProgress<float> progress = null, PlayerLoopTiming timing = PlayerLoopTiming.Update, CancellationToken cancellationToken = default, bool cancelImmediately = false, bool autoReleaseWhenCanceled = false)
+        public static LuminTask<T> ToLuminTask<T>(this AsyncOperationHandle<T> handle, IProgress<float> progress = null, PlayerLoopTiming timing = PlayerLoopTiming.Default, CancellationToken cancellationToken = default, bool cancelImmediately = false, bool autoReleaseWhenCanceled = false)
         {
             if (cancellationToken.IsCancellationRequested) return LuminTask.FromCanceled<T>(cancellationToken);
 

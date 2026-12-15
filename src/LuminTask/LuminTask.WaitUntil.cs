@@ -13,7 +13,7 @@ public partial struct LuminTask
 {
     [DebuggerHidden]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static LuminTask WaitUntil(Func<bool> condition, PlayerLoopTiming timing = PlayerLoopTiming.DotNet,
+    public static LuminTask WaitUntil(Func<bool> condition, PlayerLoopTiming timing = PlayerLoopTiming.Default,
         CancellationToken cancellationToken = default, bool cancelImmediately = false)
     {
         var handle = RentSlot();
@@ -29,7 +29,7 @@ public partial struct LuminTask
     [DebuggerHidden]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static LuminTask WaitUntil<T>(T state, Func<T, bool> predicate,
-        PlayerLoopTiming timing = PlayerLoopTiming.DotNet,
+        PlayerLoopTiming timing = PlayerLoopTiming.Default,
         CancellationToken cancellationToken = default(CancellationToken), bool cancelImmediately = false)
     {
         var handle = LuminTaskResultBridge.RentState(in state);
@@ -44,7 +44,7 @@ public partial struct LuminTask
 
     [DebuggerHidden]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static LuminTask WaitWhile(Func<bool> predicate, PlayerLoopTiming timing = PlayerLoopTiming.DotNet,
+    public static LuminTask WaitWhile(Func<bool> predicate, PlayerLoopTiming timing = PlayerLoopTiming.Default,
         CancellationToken cancellationToken = default(CancellationToken), bool cancelImmediately = false)
     {
         var handle = RentSlot();
@@ -60,7 +60,7 @@ public partial struct LuminTask
     [DebuggerHidden]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static LuminTask WaitWhile<T>(T state, Func<T, bool> predicate,
-        PlayerLoopTiming timing = PlayerLoopTiming.DotNet,
+        PlayerLoopTiming timing = PlayerLoopTiming.Default,
         CancellationToken cancellationToken = default(CancellationToken), bool cancelImmediately = false)
     {
         var handle = LuminTaskResultBridge.RentState(in state);
@@ -76,7 +76,7 @@ public partial struct LuminTask
     [DebuggerHidden]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static LuminTask WaitUntilCanceled(CancellationToken cancellationToken,
-        PlayerLoopTiming timing = PlayerLoopTiming.DotNet, bool completeImmediately = false)
+        PlayerLoopTiming timing = PlayerLoopTiming.Default, bool completeImmediately = false)
     {
         if (cancellationToken.IsCancellationRequested) return CompletedTask();
         var handle = RentSlot();
@@ -94,7 +94,7 @@ public partial struct LuminTask
     public static LuminTask<U> WaitUntilValueChanged<T, U>(
         T target,
         Func<T, U> monitorFunction,
-        PlayerLoopTiming monitorTiming = PlayerLoopTiming.DotNet,
+        PlayerLoopTiming monitorTiming = PlayerLoopTiming.Default,
         IEqualityComparer<U>? equalityComparer = null,
         CancellationToken cancellationToken = default,
         bool cancelImmediately = false)

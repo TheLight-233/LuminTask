@@ -91,7 +91,7 @@ namespace LuminThread.Unity
         public static LuminTask ToLuminTask(
             this HandleBase handle, 
             IProgress<float> progress = null, 
-            PlayerLoopTiming timing = PlayerLoopTiming.Update, 
+            PlayerLoopTiming timing = PlayerLoopTiming.Default,
             CancellationToken cancellationToken = default, 
             bool autoReleaseWhenCanceled = false)
         {
@@ -146,7 +146,7 @@ namespace LuminThread.Unity
         public static LuminTask<AssetHandle> ToLuminTask(
             this AssetHandle handle, 
             IProgress<float> progress = null, 
-            PlayerLoopTiming timing = PlayerLoopTiming.Update, 
+            PlayerLoopTiming timing = PlayerLoopTiming.Default,
             CancellationToken cancellationToken = default, 
             bool autoReleaseWhenCanceled = false)
         {
@@ -201,7 +201,7 @@ namespace LuminThread.Unity
         public static LuminTask<SceneHandle> ToLuminTask(
             this SceneHandle handle, 
             IProgress<float> progress = null, 
-            PlayerLoopTiming timing = PlayerLoopTiming.Update, 
+            PlayerLoopTiming timing = PlayerLoopTiming.Default,
             CancellationToken cancellationToken = default, 
             bool autoReleaseWhenCanceled = false)
         {
@@ -256,7 +256,7 @@ namespace LuminThread.Unity
         public static LuminTask<RawFileHandle> ToLuminTask(
             this RawFileHandle handle, 
             IProgress<float> progress = null, 
-            PlayerLoopTiming timing = PlayerLoopTiming.Update, 
+            PlayerLoopTiming timing = PlayerLoopTiming.Default,
             CancellationToken cancellationToken = default, 
             bool autoReleaseWhenCanceled = false)
         {
@@ -311,7 +311,7 @@ namespace LuminThread.Unity
         public static LuminTask<SubAssetsHandle> ToLuminTask(
             this SubAssetsHandle handle, 
             IProgress<float> progress = null, 
-            PlayerLoopTiming timing = PlayerLoopTiming.Update, 
+            PlayerLoopTiming timing = PlayerLoopTiming.Default,
             CancellationToken cancellationToken = default, 
             bool autoReleaseWhenCanceled = false)
         {

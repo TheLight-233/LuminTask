@@ -35,6 +35,7 @@ public partial struct LuminTask
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static SwitchToAwaitable SwitchToMainThread(PlayerLoopTiming timing, CancellationToken cancellationToken = default)
     {
+        timing = PlayerLoopHelper.ResolveTiming(timing);
         if (timing is PlayerLoopTiming.DotNet)
             throw new ArgumentException("DotNet don't have main thread", nameof(timing));
         return new SwitchToAwaitable(timing, cancellationToken);
@@ -56,7 +57,7 @@ public partial struct LuminTask
 
     [DebuggerHidden]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static void Post(Action action, PlayerLoopTiming timing = PlayerLoopTiming.DotNet)
+    public static void Post(Action action, PlayerLoopTiming timing = PlayerLoopTiming.Default)
     {
         PlayerLoopHelper.AddContinuation(timing, action);
     }

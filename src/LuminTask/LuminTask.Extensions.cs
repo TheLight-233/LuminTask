@@ -527,42 +527,42 @@ namespace LuminThread
 
         #region ContinueWith (chaining)
 
-        public static LuminTask ContinueWith<T>(this LuminTask<T> task, Action<T> continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.DotNet)
+        public static LuminTask ContinueWith<T>(this LuminTask<T> task, Action<T> continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.Default)
         {
             return ContinueWithActionPromise<T>.Create(task, continuation, loopTiming);
         }
 
-        public static LuminTask<TR> ContinueWith<T, TR>(this LuminTask<T> task, Func<T, TR> continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.DotNet)
+        public static LuminTask<TR> ContinueWith<T, TR>(this LuminTask<T> task, Func<T, TR> continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.Default)
         {
             return ContinueWithFuncPromise<T, TR>.Create(task, continuation, loopTiming);
         }
 
-        public static LuminTask ContinueWith<T>(this LuminTask<T> task, Func<T, LuminTask> continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.DotNet)
+        public static LuminTask ContinueWith<T>(this LuminTask<T> task, Func<T, LuminTask> continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.Default)
         {
             return ContinueWithAsyncActionPromise<T>.Create(task, continuation, loopTiming);
         }
 
-        public static LuminTask<TR> ContinueWith<T, TR>(this LuminTask<T> task, Func<T, LuminTask<TR>> continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.DotNet)
+        public static LuminTask<TR> ContinueWith<T, TR>(this LuminTask<T> task, Func<T, LuminTask<TR>> continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.Default)
         {
             return ContinueWithAsyncFuncPromise<T, TR>.Create(task, continuation, loopTiming);
         }
 
-        public static LuminTask ContinueWith(this LuminTask task, Action continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.DotNet)
+        public static LuminTask ContinueWith(this LuminTask task, Action continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.Default)
         {
             return ContinueWithActionPromise.Create(task, continuation, loopTiming);
         }
 
-        public static LuminTask<T> ContinueWith<T>(this LuminTask task, Func<T> continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.DotNet)
+        public static LuminTask<T> ContinueWith<T>(this LuminTask task, Func<T> continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.Default)
         {
             return ContinueWithFuncPromise<T>.Create(task, continuation, loopTiming);
         }
 
-        public static LuminTask ContinueWith(this LuminTask task, Func<LuminTask> continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.DotNet)
+        public static LuminTask ContinueWith(this LuminTask task, Func<LuminTask> continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.Default)
         {
             return ContinueWithAsyncActionPromise.Create(task, continuation, loopTiming);
         }
 
-        public static LuminTask<T> ContinueWith<T>(this LuminTask task, Func<LuminTask<T>> continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.DotNet)
+        public static LuminTask<T> ContinueWith<T>(this LuminTask task, Func<LuminTask<T>> continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.Default)
         {
             return ContinueWithAsyncFuncPromise<T>.Create(task, continuation, loopTiming);
         }
@@ -595,7 +595,7 @@ namespace LuminThread
             private static readonly MoveNext MoveNextAction = MoveNext;
 
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public static LuminTask Create(LuminTask<T> task, Action<T> continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.DotNet)
+            public static LuminTask Create(LuminTask<T> task, Action<T> continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.Default)
             {
                 var handle = LuminTask.RentSlot();
                 var stateTuple = StateTuple.Create((task, continuation));
@@ -644,7 +644,7 @@ namespace LuminThread
             private static readonly MoveNext MoveNextAction = MoveNext;
 
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public static LuminTask<TR> Create(LuminTask<T> task, Func<T, TR> continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.DotNet)
+            public static LuminTask<TR> Create(LuminTask<T> task, Func<T, TR> continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.Default)
             {
                 var handle = LuminTaskResultBridge.Rent<TR>();
                 var stateTuple = StateTuple.Create((task, continuation));
@@ -701,7 +701,7 @@ namespace LuminThread
             private static readonly MoveNext MoveNextAction = MoveNext;
 
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public static LuminTask Create(LuminTask<T> task, Func<T, LuminTask> continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.DotNet)
+            public static LuminTask Create(LuminTask<T> task, Func<T, LuminTask> continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.Default)
             {
                 var handle = LuminTask.RentSlot();
                 var stateData = new StateData
@@ -767,7 +767,7 @@ namespace LuminThread
             private static readonly MoveNext MoveNextAction = MoveNext;
 
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public static LuminTask<TR> Create(LuminTask<T> task, Func<T, LuminTask<TR>> continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.DotNet)
+            public static LuminTask<TR> Create(LuminTask<T> task, Func<T, LuminTask<TR>> continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.Default)
             {
                 var handle = LuminTaskResultBridge.Rent<TR>();
                 var stateData = new StateData
@@ -825,7 +825,7 @@ namespace LuminThread
             private static readonly MoveNext MoveNextAction = MoveNext;
 
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public static LuminTask Create(LuminTask task, Action continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.DotNet)
+            public static LuminTask Create(LuminTask task, Action continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.Default)
             {
                 var handle = LuminTask.RentSlot();
                 var stateTuple = StateTuple.Create((task, continuation));
@@ -874,7 +874,7 @@ namespace LuminThread
             private static readonly MoveNext MoveNextAction = MoveNext;
 
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public static LuminTask<T> Create(LuminTask task, Func<T> continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.DotNet)
+            public static LuminTask<T> Create(LuminTask task, Func<T> continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.Default)
             {
                 var handle = LuminTaskResultBridge.Rent<T>();
                 var stateTuple = StateTuple.Create((task, continuation));
@@ -931,7 +931,7 @@ namespace LuminThread
             private static readonly MoveNext MoveNextAction = MoveNext;
 
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public static LuminTask Create(LuminTask task, Func<LuminTask> continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.DotNet)
+            public static LuminTask Create(LuminTask task, Func<LuminTask> continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.Default)
             {
                 var handle = LuminTask.RentSlot();
                 var stateData = new StateData
@@ -997,7 +997,7 @@ namespace LuminThread
             private static readonly MoveNext MoveNextAction = MoveNext;
 
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public static LuminTask<T> Create(LuminTask task, Func<LuminTask<T>> continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.DotNet)
+            public static LuminTask<T> Create(LuminTask task, Func<LuminTask<T>> continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.Default)
             {
                 var handle = LuminTaskResultBridge.Rent<T>();
                 var stateData = new StateData

@@ -32,7 +32,7 @@ namespace LuminThread.Unity
         // reuses the shared control block, its pool and its ownership rules instead of keeping a second
         // copy of the old StateData pattern - which also carried the old defect where the completed
         // callback and the player loop both released the same state tuple.
-        public static LuminTask<UnityEngine.Object[]> AwaitForAllAssets(this AssetBundleRequest asyncOperation, IProgress<float> progress = null, PlayerLoopTiming timing = PlayerLoopTiming.Update, CancellationToken cancellationToken = default, bool cancelImmediately = false)
+        public static LuminTask<UnityEngine.Object[]> AwaitForAllAssets(this AssetBundleRequest asyncOperation, IProgress<float> progress = null, PlayerLoopTiming timing = PlayerLoopTiming.Default, CancellationToken cancellationToken = default, bool cancelImmediately = false)
         {
             if (asyncOperation == null)
                 throw new ArgumentNullException(nameof(asyncOperation));

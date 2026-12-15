@@ -16,7 +16,7 @@ public partial struct LuminTask
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static LuminTask Yield()
     {
-        return Yield(PlayerLoopTiming.DotNet, CancellationToken.None);
+        return Yield(PlayerLoopTiming.Default, CancellationToken.None);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -28,7 +28,7 @@ public partial struct LuminTask
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static LuminTask Yield(CancellationToken cancellationToken, bool cancelImmediately = false)
     {
-        return Yield(PlayerLoopTiming.Update, cancellationToken, cancelImmediately);
+        return Yield(PlayerLoopTiming.Default, cancellationToken, cancelImmediately);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

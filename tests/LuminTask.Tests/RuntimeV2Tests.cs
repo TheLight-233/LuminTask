@@ -28,6 +28,7 @@ internal static class RuntimeV2Tests
         await runner.Run("player loop preserves active order across reentrant trim and growth", FrameTrimAndGrowth);
         await runner.Run("reentrant player loop disposal drains queued work before the current item", FrameDispose);
         await runner.Run("frame and predicate waits observe the selected tick and token", GameplayWaits);
+        await runner.Run("omitted timings resolve through DefaultTiming", DefaultTimingResolution);
         await runner.Run("realtime delay polling preserves registration and slot generations", RealtimeDelayControl);
         await runner.Run("parked .NET delays wake for earlier work and drain on replacement", DeadlineWake);
         await runner.Run("concurrent player loop shutdown preserves the running callback state", ConcurrentFrameDispose);
@@ -329,6 +330,40 @@ internal static class RuntimeV2Tests
         LuminTask.WaitUntilCanceled(cancel.Token, timing).GetResult();
         pump.RunCore();
         frame.GetResult();
+    }
+
+    private static void DefaultTimingResolution()
+    {
+        const PlayerLoopTiming timing = PlayerLoopTiming.LastUpdate;
+        using var pump = new ManagedPlayerLoop();
+        PlayerLoopHelper.SetStrategy(timing, pump);
+        var previous = PlayerLoopHelper.DefaultTiming;
+        PlayerLoopHelper.DefaultTiming = timing;
+        try
+        {
+            var yielded = LuminTask.Yield();
+            var frame = LuminTask.DelayFrame(1);
+            var ready = new StrongBox<bool>();
+            var until = LuminTask.WaitUntil(ready, static value => value.Value);
+            int posted = 0;
+            LuminTask.Post(() => posted++);
+            pump.RunCore();
+            yielded.GetResult();
+            frame.GetResult();
+            Assert.Equal(1, posted);
+            Assert.False(until.IsCompleted);
+            ready.Value = true;
+            pump.RunCore();
+            until.GetResult();
+
+            var continued = LuminTask.FromResult(1).ContinueWith(static value => value + 1);
+            pump.RunCore();
+            Assert.Equal(2, continued.GetResult());
+        }
+        finally
+        {
+            PlayerLoopHelper.DefaultTiming = previous;
+        }
     }
 
     private static void DeadlineWake()

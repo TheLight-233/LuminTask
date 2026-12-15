@@ -119,8 +119,11 @@ await LuminTask.WaitUntil(() => ready);           // 轮询条件，直到为 tr
 await LuminTask.WaitWhile(() => loading);         // 轮询条件，直到为 false
 ```
 
-> 非 Unity 环境只有 `PlayerLoopTiming.DotNet` 被注册；直接用 `Update` 等时机
+> 省略时机参数时统一使用 `PlayerLoopHelper.DefaultTiming`：默认 `DotNet`（计时器泵），
+> Unity 适配器启动时自动设为 `Update`；业务可在启动时覆盖一次：
+> `PlayerLoopHelper.DefaultTiming = PlayerLoopTiming.Update;`
 
+非 Unity 环境只有 `PlayerLoopTiming.DotNet` 被注册，直接使用 `Update` 等未注册时机
 会抛 `InvalidOperationException`。Unity 中则全部可用（见第 7 节）。
 
 ## 6. 异步流（await foreach）
@@ -155,7 +158,7 @@ await enumerator.ToLuminTask();                         // 用 LuminTask 替代�
 await new WaitForSeconds(1f);                           // 通过 GetAwaiter 扩展支持
 ```
 
-各扩展默认时机：`PlayerLoopTiming.Update`，可传 `IProgress<float>` 上报进度，
+各扩展默认使用 `PlayerLoopHelper.DefaultTiming`（Unity 适配器启动时自动设为 `PlayerLoopTiming.Update`，业务可覆盖），可传 `IProgress<float>` 上报进度，
 可传 `CancellationToken`（`cancelImmediately` 控制取消后是否立即完成）。
 另有 Dotween / TextMeshPro / UGUI 等专项扩展。
 
