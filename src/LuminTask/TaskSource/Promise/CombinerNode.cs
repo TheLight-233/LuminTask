@@ -111,10 +111,9 @@ internal abstract class CombinerNode : SlotObserver, ILuminCacheNode
     protected void Reject()
     {
         lock (this) Closed = true;
-        // A callback may have won publication and still be outside the lock.
-        // Consume through the normal waiting path in either case.
-        LuminTaskSource.TrySetResult(Handle);
-        LuminTaskSource.ToTask(Handle).Forget();
+        // No consumer has seen the output yet. If a callback already published,
+        // abandon consumes that outcome instead of installing a second observer.
+        LuminTaskSource.AbandonUnpublished(Handle);
     }
 
     protected void Exit()
