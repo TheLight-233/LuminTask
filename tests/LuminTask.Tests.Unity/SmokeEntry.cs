@@ -41,10 +41,15 @@ public sealed partial class SmokeEntry : MonoBehaviour
 
     private async LuminTask Run()
     {
+        Check(PlayerLoopHelper.DefaultTiming == PlayerLoopTiming.Update, "Unity default timing");
         int start = Time.frameCount;
         await LuminTask.DelayFrame(2, PlayerLoopTiming.LastUpdate);
         Check(Time.frameCount > start, "DelayFrame completed in the original frame");
         await LuminTask.Delay(2, PlayerLoopTiming.Update);
+        var item = await LuminTask.FromResult(3).ContinueWith(value =>
+            LuminTask.FromResult(new Inventory { Item = "map", Count = value }));
+        Check(item.Count == 3 && item.Item == "map", "Continuation returned a different managed result");
+        await CheckSchedulingAndJoins();
         await CheckValueTaskContext();
         CheckRunnerLayout();
         var asset = await Resources.LoadAsync<TextAsset>("lumin-smoke").ToLuminTask();
@@ -53,6 +58,32 @@ public sealed partial class SmokeEntry : MonoBehaviour
         await CheckEvents();
         CheckOptionalAdapters();
         await CheckCoroutines();
+    }
+
+    private static async LuminTask CheckSchedulingAndJoins()
+    {
+        await LuminTask.WaitUntil(Time.frameCount, static start => Time.frameCount > start);
+        await LuminTask.WaitWhile(static () => false, PlayerLoopTiming.Update);
+        var a = LuminTaskSource.Create<int>(out var first);
+        var b = LuminTaskSource.Create<string>(out var second);
+        var race = LuminTask.WhenAny(a, b);
+        LuminTaskSource.SetResult(second, "win");
+        var winner = await race;
+        Check(winner.winArgumentIndex == 1 && winner.result2 == "win", "Typed race");
+        LuminTaskSource.SetResult(first, 1);
+
+        var all = LuminTask.WhenAll(LuminTaskSource.Create<int>(out first), LuminTask.FromResult("joined"));
+        LuminTaskSource.SetResult(first, 2);
+        var result = await all;
+        Check(result.Item1 == 2 && result.Item2 == "joined", "Typed join");
+
+        using var stop = new CancellationTokenSource();
+        await LuminTask.Yield(PlayerLoopTiming.Update, stop.Token, cancelImmediately: true);
+        var pending = LuminTask.Yield(PlayerLoopTiming.Update, stop.Token, cancelImmediately: true);
+        stop.Cancel();
+        try { await pending; throw new InvalidOperationException("Expected cancellation"); }
+        catch (OperationCanceledException e) { Check(e.CancellationToken == stop.Token, "Cancellation identity"); }
+        await LuminTask.DelayFrame(1);
     }
 
     partial void CheckOptionalAdapters();
