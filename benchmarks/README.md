@@ -126,7 +126,7 @@ $webUnity = 'C:/Program Files/Unity/Hub/Editor/2022.3.48f1c1/Editor/Unity.exe'
 
 原生 Task Player 提供同场景的发布基线。脚本同时输出 `*-size-vs-task.csv`，记录 LuminTask 和 UniTask 相对基线的元数据、代码段和交付文件净增量。净增量包含替换 async 实现后引起的业务程序集、BCL、裁剪和链接变化。`*-campaign.csv` 从裁剪后的业务程序集直接统计 async 启动方法和状态机的方法体，单列 IL 指令、含方法头及异常表的字节数，以及整个业务程序集的 CLI 元数据。用 `-Fixture Size -Mode Report` 可从已有构建记录重新生成报表。做版本对照时，将各版本的 Core 和 Unity 适配源码一起替换，并使用不同输出目录。
 
-`-AttributeWasm` 还生成 `WebGL-async-code.csv`。归因工具读取原始构建目录中的 IL2CPP 注册表、元数据和最终 Wasm，计入调整桩及保留下来的泛型实现，并按函数索引去重。LuminTask 的运行时也计入编入 Unity 项目的适配器。报告同时列出裁剪后的全局与库内类型数、方法数及库泛型方法注册项。类型数包含 `<Module>`，多个注册项可能共用一份 Wasm 函数体。安装 Python 3 后，也可以对已有完整构建用 `-Fixture Size -Mode Report -AttributeWasm` 重算。
+`-AttributeWasm` 还生成 `WebGL-async-code.csv`。归因工具读取原始构建目录中的 IL2CPP 注册表、元数据和最终 Wasm，计入调整桩及保留下来的泛型实现，并按函数索引去重。LuminTask 的运行时也计入编入 Unity 项目的适配器。报告同时列出裁剪后的全局与库内类型数、方法数及库泛型方法注册项。类型数包含 `<Module>`，多个注册项可能共用一份 Wasm 函数体。`library_definition_table_bytes` 统计库在类型、方法、字段、参数、属性和事件六张定长表中的总字节，未计入共享字符串、泛型及其他索引。安装 Python 3 后，也可以对已有完整构建用 `-Fixture Size -Mode Report -AttributeWasm` 重算。
 
 1.0.7 的历史 Win64 README 使用包含更多 API 的业务，整包差额也包含当时 UniTask 引入的 UGUI、TextMeshPro 等模块。它另列的库元数据归属和生成 C/C++ 文本各有独立口径。跟踪重构回归时，应在同一 API 调用图、Unity 版本和构建配置下重建两个版本。[1.0.7 README](https://github.com/TheLight-233/LuminTask/blob/d888c8cee0ea38c90c8627944bc67594d2f80336/README.md#benchmark)
 

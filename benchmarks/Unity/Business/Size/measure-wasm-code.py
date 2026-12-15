@@ -5,7 +5,8 @@ direct bodies, generic implementations and adjustor thunks are deduplicated
 by function index. The library column uses only its own IL2CPP method module.
 The runtime and combined columns include the separately compiled Unity adapter.
 Library definition counts come from the shipped metadata (including <Module>).
-Generic registration rows can share a single linked function.
+Generic registration rows can share a single linked function. Definition bytes
+cover six fixed-width tables, excluding strings, generics and shared indices.
 """
 
 import argparse
@@ -172,6 +173,23 @@ class Metadata:
         return {method: self.methods[method] for index in self.image_types(name)
                 for method in self.type_methods(index)}
 
+    @staticmethod
+    def definition_counts(types, methods):
+        # Il2CppTypeDefinition v31 stores counts directly after interfaceOffsetsStart.
+        # The final uint16 of Il2CppMethodDefinition is the parameter count.
+        return (len(types), len(methods), sum(t[18] for t in types),
+                sum(m[-1] for m in methods), sum(t[17] for t in types), sum(t[19] for t in types))
+
+    def definition_widths(self):
+        # Validate the row sizes against the complete shipped tables, not only
+        # against the selected library. Empty tables are permitted.
+        header = words(self.data, 0, 64)
+        widths = (88, 36, 12, 12, 20, 24)
+        counts = self.definition_counts(self.types, self.methods)
+        for index, count, width in zip((20, 6, 12, 11, 5, 4), counts, widths):
+            require(header[2 * index + 1] == count * width, f"Unexpected size for metadata section {index}")
+        return widths
+
     def namespace_methods(self, image, namespace):
         types = self.image_types(image)
         by_runtime_index = {self.types[index][2]: index for index in types}
@@ -336,15 +354,22 @@ def measure(path, label, library):
                runtime_registered_wasm_functions=None, runtime_registered_wasm_bytes=None,
                async_wasm_union_functions=None, async_wasm_union_bytes=None,
                metadata_type_definitions=len(metadata.types), metadata_method_definitions=len(metadata.methods),
-               library_type_definitions=None, library_method_definitions=None, library_generic_method_slots=None)
+               library_type_definitions=None, library_method_definitions=None, library_generic_method_slots=None,
+               library_field_definitions=None, library_parameter_definitions=None,
+               library_property_definitions=None, library_event_definitions=None, library_definition_table_bytes=None)
     if library is not None:
         methods = metadata.image_methods(library)
         address = module_address(memory, library, len(methods))
         functions, _ = module_functions(cpp, memory, table, library, address, methods, methods, generics)
+        types = [metadata.types[i] for i in metadata.image_types(library)]
+        counts = metadata.definition_counts(types, methods.values())
+        widths = metadata.definition_widths()
         row.update(library_registered_wasm_functions=len(functions),
                    library_registered_wasm_bytes=sum(sizes[f] for f in functions),
-                   library_type_definitions=len(metadata.image_types(library)),
-                   library_method_definitions=len(methods),
+                   library_type_definitions=counts[0], library_method_definitions=counts[1],
+                   library_field_definitions=counts[2], library_parameter_definitions=counts[3],
+                   library_property_definitions=counts[4], library_event_definitions=counts[5],
+                   library_definition_table_bytes=sum(n * w for n, w in zip(counts, widths)),
                    library_generic_method_slots=sum(method in methods for method, _, _ in generics))
         runtime = functions
         if library == LIBRARY_MODULES["LuminTask"]:
