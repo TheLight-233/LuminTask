@@ -16,7 +16,7 @@ public static class LuminTaskExceptionHelper
 
     [DoesNotReturn]
     public static void ThrowTaskItemExhausted() =>
-        throw new InvalidOperationException($"TaskItem exhausted: simultaneously live task count reached the limit of 32767 (current live count: {LuminTaskBag.GetLiveCount()}).");
+        throw new InvalidOperationException("TaskItem exhausted: no slot available (limit 32767).");
 
     public static void ThrowArgumentNullException<T>(T value, string paramName)
         where T : class
