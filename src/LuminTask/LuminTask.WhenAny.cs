@@ -37,8 +37,7 @@ public partial struct LuminTask
             return FromException<(int winArgumentIndex, T result)>(
                 new InvalidOperationException("At least one task is required."));
 
-        return new LuminTask<(int winArgumentIndex, T result)>(ArrayJoin<T>.Take()
-            .Register(LuminTaskResultBridge.Rent<(int, T)>(), null, tasks.Length, tasks));
+        return ArrayJoin<T>.CreateAny(tasks.Length, tasks);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -48,8 +47,7 @@ public partial struct LuminTask
             return FromException<(int winArgumentIndex, T result)>(new ArgumentNullException(nameof(tasks)));
 
         if (tasks is List<LuminTask<T>> { Count: > 0 } list && list.GetType() == typeof(List<LuminTask<T>>))
-            return new LuminTask<(int winArgumentIndex, T result)>(ArrayJoin<T>.Take()
-                .Register(LuminTaskResultBridge.Rent<(int, T)>(), null, list.Count, null, list: list));
+            return ArrayJoin<T>.CreateAny(list.Count, null, list);
 
         return WhenAny(tasks as LuminTask<T>[] ?? tasks.ToArray());
     }

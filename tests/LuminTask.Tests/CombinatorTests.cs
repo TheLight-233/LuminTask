@@ -9,6 +9,7 @@ public static class CombinatorTests
     {
         await r.Run("Delay waits roughly the requested duration", DelayTiming);
         await r.Run("Yield resumes execution", YieldResumes);
+        await r.Run("inline joins need no source and completed handles still drain", InlineJoins);
         await r.Run("WhenAll (array) waits for all", WhenAllArray);
         await r.Run("WhenAll (variadic) waits for all", WhenAllVariadic);
         await r.Run("WhenAll surfaces a faulting task", WhenAllFault);
@@ -26,6 +27,28 @@ public static class CombinatorTests
         await r.Run("reused input lists allocate no temporary arrays", ListAllocation);
 #endif
         await r.Run("Delay honours cancellation", DelayCancellation);
+    }
+
+    private static void InlineJoins()
+    {
+        LuminTaskSource.Trim();
+        var inline = new[] { LuminTask.FromResult(5), LuminTask.FromResult(9) };
+        var empty = new LuminTask[32];
+        var all = LuminTask.WhenAll(inline);
+        var any = LuminTask.WhenAny(inline);
+        var group = LuminTask.WhenAll(empty);
+        var race = LuminTask.WhenAny(empty);
+        Assert.Equal(0, LuminTaskBag.Capacity);
+        var results = all.GetResult();
+        Assert.True(results.SequenceEqual(new[] { 5, 9 }));
+        Assert.Equal((0, 5), any.GetResult());
+        group.GetResult();
+        Assert.Equal(0, race.GetResult());
+
+        inline[1] = LuminTaskSource.Create<int>(out var handle);
+        LuminTaskSource.SetResult(handle, 17);
+        Assert.Equal((0, 5), LuminTask.WhenAny(inline).GetResult());
+        Assert.Equal(0, LuminTaskBag.GetLiveCount());
     }
 
     private static async LuminTask PendingRaceIndices()

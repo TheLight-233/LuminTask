@@ -139,6 +139,14 @@ internal sealed class VoidJoin : CombinerNode
         LuminTask a = default, LuminTask b = default, LuminTask c = default, LuminTask d = default,
         List<LuminTask>? list = null)
     {
+        // Only inline successes have no consumption obligation. Even a completed
+        // nonzero handle must still pass through the normal drain path.
+        if (tasks != null || list != null)
+        {
+            int i = 0;
+            while (i < count && (tasks != null ? tasks[i] : list![i])._handle == 0) i++;
+            if (i == count) return 0; // WhenAny's first index is also default(int).
+        }
         var join = (VoidJoin?)LuminTaskIdleCache.Take(typeof(VoidJoin)) ?? new VoidJoin();
         ulong handle = LuminTask.RentSlot();
         join.Begin(handle, any, count);
@@ -170,16 +178,36 @@ internal sealed class ArrayJoin<T> : CombinerNode
     protected override void Clear() { _winner = default!; _results = null; }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static ArrayJoin<T> Take() =>
+    private static ArrayJoin<T> Take() =>
         (ArrayJoin<T>?)LuminTaskIdleCache.Take(typeof(ArrayJoin<T>)) ?? new ArrayJoin<T>();
 
-    internal static ulong CreateAll(int count, LuminTask<T>[]? tasks, List<LuminTask<T>>? list = null)
+    private static bool AllInline(int count, LuminTask<T>[]? tasks, List<LuminTask<T>>? list)
     {
-        var output = new T[count];
-        return Take().Register(LuminTaskResultBridge.Rent<T[]>(), output, count, tasks, list);
+        for (int i = 0; i < count; i++)
+            if ((tasks != null ? tasks[i] : list![i])._handle != 0) return false;
+        return true;
     }
 
-    internal ulong Register(ulong handle, T[]? output, int count, LuminTask<T>[]? tasks, List<LuminTask<T>>? list = null)
+    internal static LuminTask<T[]> CreateAll(int count, LuminTask<T>[]? tasks, List<LuminTask<T>>? list = null)
+    {
+        var output = new T[count];
+        if (AllInline(count, tasks, list))
+        {
+            for (int i = 0; i < count; i++)
+                output[i] = (tasks != null ? tasks[i] : list![i])._result!;
+            return new LuminTask<T[]>(output);
+        }
+        return new LuminTask<T[]>(Take().Register(LuminTaskResultBridge.Rent<T[]>(), output, count, tasks, list));
+    }
+
+    internal static LuminTask<(int, T)> CreateAny(int count, LuminTask<T>[]? tasks, List<LuminTask<T>>? list = null)
+    {
+        if (AllInline(count, tasks, list))
+            return new LuminTask<(int, T)>((0, (tasks != null ? tasks[0] : list![0])._result!));
+        return new LuminTask<(int, T)>(Take().Register(LuminTaskResultBridge.Rent<(int, T)>(), null, count, tasks, list));
+    }
+
+    private ulong Register(ulong handle, T[]? output, int count, LuminTask<T>[]? tasks, List<LuminTask<T>>? list = null)
     {
         Begin(handle, output == null, count);
         _results = output;

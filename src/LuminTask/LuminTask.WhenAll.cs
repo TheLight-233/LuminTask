@@ -40,7 +40,7 @@ public partial struct LuminTask
             return LuminTask<T[]>.FromResult([]);
         }
 
-        return new LuminTask<T[]>(ArrayJoin<T>.CreateAll(tasks.Length, tasks));
+        return ArrayJoin<T>.CreateAll(tasks.Length, tasks);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -50,7 +50,7 @@ public partial struct LuminTask
             return LuminTask<T[]>.FromResult([]);
 
         if (tasks is List<LuminTask<T>> { Count: > 0 } list && list.GetType() == typeof(List<LuminTask<T>>))
-            return new LuminTask<T[]>(ArrayJoin<T>.CreateAll(list.Count, null, list: list));
+            return ArrayJoin<T>.CreateAll(list.Count, null, list);
 
         return WhenAll(tasks as LuminTask<T>[] ?? tasks.ToArray());
     }
@@ -60,7 +60,7 @@ public partial struct LuminTask
     {
         if (task1.Status.IsCompletedSuccessfully() && task2.Status.IsCompletedSuccessfully())
         {
-            return new LuminTask<(T1, T2)>((task1.GetAwaiter().GetResult(), task2.GetAwaiter().GetResult()));
+            return new LuminTask<(T1, T2)>((task1.GetResult(), task2.GetResult()));
         }
 
         return new LuminTask<(T1, T2)>(TupleJoin<T1, T2>.Take()
@@ -72,7 +72,7 @@ public partial struct LuminTask
     {
         if (task1.Status.IsCompletedSuccessfully() && task2.Status.IsCompletedSuccessfully() && task3.Status.IsCompletedSuccessfully())
         {
-            return new LuminTask<(T1, T2, T3)>((task1.GetAwaiter().GetResult(), task2.GetAwaiter().GetResult(), task3.GetAwaiter().GetResult()));
+            return new LuminTask<(T1, T2, T3)>((task1.GetResult(), task2.GetResult(), task3.GetResult()));
         }
 
         return new LuminTask<(T1, T2, T3)>(TupleJoin<T1, T2, T3>.Take()
@@ -84,7 +84,7 @@ public partial struct LuminTask
     {
         if (task1.Status.IsCompletedSuccessfully() && task2.Status.IsCompletedSuccessfully() && task3.Status.IsCompletedSuccessfully() && task4.Status.IsCompletedSuccessfully())
         {
-            return new LuminTask<(T1, T2, T3, T4)>((task1.GetAwaiter().GetResult(), task2.GetAwaiter().GetResult(), task3.GetAwaiter().GetResult(), task4.GetAwaiter().GetResult()));
+            return new LuminTask<(T1, T2, T3, T4)>((task1.GetResult(), task2.GetResult(), task3.GetResult(), task4.GetResult()));
         }
 
         return new LuminTask<(T1, T2, T3, T4)>(TupleJoin<T1, T2, T3, T4>.Take()
@@ -102,8 +102,8 @@ public partial struct LuminTask
     {
         if (task1.Status.IsCompletedSuccessfully() && task2.Status.IsCompletedSuccessfully())
         {
-            task1.GetAwaiter().GetResult();
-            task2.GetAwaiter().GetResult();
+            task1.GetResult();
+            task2.GetResult();
             return FromResult();
         }
 
@@ -115,9 +115,9 @@ public partial struct LuminTask
     {
         if (task1.Status.IsCompletedSuccessfully() && task2.Status.IsCompletedSuccessfully() && task3.Status.IsCompletedSuccessfully())
         {
-            task1.GetAwaiter().GetResult();
-            task2.GetAwaiter().GetResult();
-            task3.GetAwaiter().GetResult();
+            task1.GetResult();
+            task2.GetResult();
+            task3.GetResult();
             return FromResult();
         }
 
@@ -129,10 +129,10 @@ public partial struct LuminTask
     {
         if (task1.Status.IsCompletedSuccessfully() && task2.Status.IsCompletedSuccessfully() && task3.Status.IsCompletedSuccessfully() && task4.Status.IsCompletedSuccessfully())
         {
-            task1.GetAwaiter().GetResult();
-            task2.GetAwaiter().GetResult();
-            task3.GetAwaiter().GetResult();
-            task4.GetAwaiter().GetResult();
+            task1.GetResult();
+            task2.GetResult();
+            task3.GetResult();
+            task4.GetResult();
             return FromResult();
         }
 
