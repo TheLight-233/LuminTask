@@ -114,7 +114,7 @@ try {
     Copy-Item -LiteralPath $unsafe -Destination $runtime
     Copy-Item LICENSE, eng/Unity-Installation.md, eng/licenses/Unsafe-LICENSE.txt $unity
     $zip = Join-Path $packages "LuminTask.Unity.$Version.zip"
-    [IO.Compression.ZipFile]::CreateFromDirectory($unity, $zip)
+    [IO.Compression.ZipFile]::CreateFromDirectory($unity, $zip, [IO.Compression.CompressionLevel]::SmallestSize, $false)
 
     [ordered]@{
         version = $Version
