@@ -55,6 +55,7 @@ public partial struct LuminTask
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static LuminTask<(int winArgumentIndex, T1 result1, T2 result2)> WhenAny<T1, T2>(LuminTask<T1> task1, LuminTask<T2> task2)
     {
+        if ((task1._handle | task2._handle) == 0) return new((0, task1._result!, default!));
         return new LuminTask<(int winArgumentIndex, T1 result1, T2 result2)>(TupleJoin<T1, T2>.TakeRace()
             .Register(LuminTaskResultBridge.Rent<(int, T1, T2)>(), true, task1, task2));
     }
@@ -62,6 +63,7 @@ public partial struct LuminTask
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static LuminTask<(int winArgumentIndex, T1 result1, T2 result2, T3 result3)> WhenAny<T1, T2, T3>(LuminTask<T1> task1, LuminTask<T2> task2, LuminTask<T3> task3)
     {
+        if ((task1._handle | task2._handle | task3._handle) == 0) return new((0, task1._result!, default!, default!));
         return new LuminTask<(int winArgumentIndex, T1 result1, T2 result2, T3 result3)>(TupleJoin<T1, T2, T3>.TakeRace()
             .Register(LuminTaskResultBridge.Rent<(int, T1, T2, T3)>(), true, task1, task2, task3));
     }
@@ -69,6 +71,7 @@ public partial struct LuminTask
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static LuminTask<(int winArgumentIndex, T1 result1, T2 result2, T3 result3, T4 result4)> WhenAny<T1, T2, T3, T4>(LuminTask<T1> task1, LuminTask<T2> task2, LuminTask<T3> task3, LuminTask<T4> task4)
     {
+        if ((task1._handle | task2._handle | task3._handle | task4._handle) == 0) return new((0, task1._result!, default!, default!, default!));
         return new LuminTask<(int winArgumentIndex, T1 result1, T2 result2, T3 result3, T4 result4)>(TupleJoin<T1, T2, T3, T4>.TakeRace()
             .Register(LuminTaskResultBridge.Rent<(int, T1, T2, T3, T4)>(), true, task1, task2, task3, task4));
     }
@@ -76,18 +79,21 @@ public partial struct LuminTask
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static LuminTask<int> WhenAny(LuminTask task1, LuminTask task2)
     {
+        if ((task1._handle | task2._handle) == 0) return default;
         return new LuminTask<int>(VoidJoin.Create(true, 2, null, task1, task2));
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static LuminTask<int> WhenAny(LuminTask task1, LuminTask task2, LuminTask task3)
     {
+        if ((task1._handle | task2._handle | task3._handle) == 0) return default;
         return new LuminTask<int>(VoidJoin.Create(true, 3, null, task1, task2, task3));
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static LuminTask<int> WhenAny(LuminTask task1, LuminTask task2, LuminTask task3, LuminTask task4)
     {
+        if ((task1._handle | task2._handle | task3._handle | task4._handle) == 0) return default;
         return new LuminTask<int>(VoidJoin.Create(true, 4, null, task1, task2, task3, task4));
     }
 }

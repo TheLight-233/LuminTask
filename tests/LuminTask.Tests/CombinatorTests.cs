@@ -34,6 +34,9 @@ public static class CombinatorTests
         LuminTaskSource.Trim();
         var inline = new[] { LuminTask.FromResult(5), LuminTask.FromResult(9) };
         var empty = new LuminTask[32];
+        var typed = LuminTask.WhenAny(inline[0], inline[1], inline[1], inline[1]);
+        Assert.Equal((0, 5, 0, 0, 0), typed.GetResult());
+        Assert.Equal(0, LuminTask.WhenAny(empty[0], empty[1], empty[2]).GetResult());
         var all = LuminTask.WhenAll(inline);
         var any = LuminTask.WhenAny(inline);
         var group = LuminTask.WhenAll(empty);
