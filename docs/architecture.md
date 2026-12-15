@@ -14,9 +14,15 @@
 
 The Unity adapter samples slot demand during normal gameplay. Maintenance releases an empty page after two unchanged observations, keeps the current rental page and at least 32 free slots, and preserves detached-page generations in the directory. Maintenance reuses the current directory. Demand that rises above the retained capacity rents new pages. `Trim()` also clears idle objects and scheduler buffers at an explicit memory boundary.
 
-Each page embeds a contiguous column of control words and uses a bitmap to track free offsets. Inline data, payload, continuation state and producer share a compact body per slot. A page allocates the separate stateful-callback column on first use and releases it with the page. `SlotArrayBytes` includes the embedded control column and the allocated backing array payloads.
+Each page embeds a contiguous column of control words and uses a bitmap to track free offsets. The slot body holds inline data, a producer and a reference shared by the pending continuation and the terminal result. Publication detaches the continuation before replacing that reference and making the outcome visible. Two independent columns are allocated on demand, one for stateful callbacks and one for pre-rented cells and managed predicate arguments. Both are released with the page. `SlotArrayBytes` includes the embedded control column and the allocated backing array payloads.
 
 `CopyActiveSlots` reads the control column into caller-owned storage while the allocator gate stabilizes lease identities. It reads each slot's state independently, since publication continues on the slot's own gate. The Unity Editor monitor samples through this API. Task allocation, completion and consumption require no recording work for the monitor.
+
+## Cancellation and AOT reachability
+
+Short delay and predicate overloads have no dependency on immediate cancellation. Keep that call graph separate so Unity can strip callback bindings. A cancelable registration owns its callback state until publication detaches it. A callback can run before registration returns, so the registering thread releases the binding itself if the slot is already terminal. Callbacks read the token and generation-checked handle before publication, which may recycle the binding reentrantly.
+
+Only the typed `WhenAny` path needs the indexed tuple publisher. Keep it out of the `WhenAll` path. An externally visible `WhenEach` iterator remains single-use even after disposal. Small inline batches own the values directly and clear them as they are consumed.
 
 ## Change constraints
 
