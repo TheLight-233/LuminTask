@@ -55,6 +55,24 @@ Measure("GameLoop", 32768, 1, () =>
     input.GetResult();
     return 1;
 });
+int completed = 0;
+bool LastStep(in LuminTaskState _) { completed++; return false; }
+LuminThread.Interface.MoveNext finish = LastStep;
+bool FirstStep(in LuminTaskState _)
+{
+    pump.AddAction(default, finish);
+    return false;
+}
+LuminThread.Interface.MoveNext begin = FirstStep;
+Measure("ReentrantFrame", 32768, 1, () =>
+{
+    completed = 0;
+    pump.AddAction(default, begin);
+    pump.RunCore();
+    if (completed != 0) throw new InvalidOperationException("Admission ran during its own pass.");
+    pump.RunCore();
+    return completed;
+});
 Measure("ChainPair", 32768, 9, () =>
 {
     var first = LuminTask.FromResult(2).ContinueWith(static n => n * 2, PlayerLoopTiming.Update);
