@@ -4,6 +4,8 @@ Count locals and instructions, excluding each body's length prefix. Shared
 direct bodies, generic implementations and adjustor thunks are deduplicated
 by function index. The library column uses only its own IL2CPP method module.
 The runtime and combined columns include the separately compiled Unity adapter.
+Library definition counts come from the shipped metadata (including <Module>).
+Generic registration rows can share a single linked function.
 """
 
 import argparse
@@ -332,12 +334,18 @@ def measure(path, label, library):
                library_registered_wasm_functions=None, library_registered_wasm_bytes=None,
                unity_adapter_registered_wasm_functions=None, unity_adapter_registered_wasm_bytes=None,
                runtime_registered_wasm_functions=None, runtime_registered_wasm_bytes=None,
-               async_wasm_union_functions=None, async_wasm_union_bytes=None)
+               async_wasm_union_functions=None, async_wasm_union_bytes=None,
+               metadata_type_definitions=len(metadata.types), metadata_method_definitions=len(metadata.methods),
+               library_type_definitions=None, library_method_definitions=None, library_generic_method_slots=None)
     if library is not None:
         methods = metadata.image_methods(library)
         address = module_address(memory, library, len(methods))
         functions, _ = module_functions(cpp, memory, table, library, address, methods, methods, generics)
-        row.update(library_registered_wasm_functions=len(functions), library_registered_wasm_bytes=sum(sizes[f] for f in functions))
+        row.update(library_registered_wasm_functions=len(functions),
+                   library_registered_wasm_bytes=sum(sizes[f] for f in functions),
+                   library_type_definitions=len(metadata.image_types(library)),
+                   library_method_definitions=len(methods),
+                   library_generic_method_slots=sum(method in methods for method, _, _ in generics))
         runtime = functions
         if library == LIBRARY_MODULES["LuminTask"]:
             # The LuminTask fixture compiles its Unity adapter as project source.

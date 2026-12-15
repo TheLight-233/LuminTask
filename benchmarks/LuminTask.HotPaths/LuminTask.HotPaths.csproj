@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(LuminRuntimeDirectory)' == ''">
+    <ProjectReference Include="../../src/LuminTask.AsyncEx/LuminTask.AsyncEx.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(LuminRuntimeDirectory)' != ''">
+    <Reference Include="LuminTask" HintPath="$(LuminRuntimeDirectory)/LuminTask.dll" />
+    <Reference Include="LuminTask.AsyncEx" HintPath="$(LuminRuntimeDirectory)/LuminTask.AsyncEx.dll" />
+  </ItemGroup>
+</Project>
