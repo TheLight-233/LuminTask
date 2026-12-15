@@ -25,6 +25,7 @@ internal static class RuntimeV2Tests
         await runner.Run("trimming idle runners releases a collectible assembly context", CollectibleRunners);
         await runner.Run("scheduler trimming releases empty rings and preserves in-flight work", TrimScheduler);
         await runner.Run("player loop defers reentrant work and keeps surviving waits first", FrameOrdering);
+        await runner.Run("reentrant admissions share the frame array without creating a second queue", FrameTail);
         await runner.Run("player loop preserves active order across reentrant trim and growth", FrameTrimAndGrowth);
         await runner.Run("reentrant player loop disposal drains queued work before the current item", FrameDispose);
         await runner.Run("frame and predicate waits observe the selected tick and token", GameplayWaits);
@@ -154,6 +155,35 @@ internal static class RuntimeV2Tests
         pump.AddAction(default, (in LuminTaskState _) => { seen.Add(4); return false; });
         pump.RunCore();
         Assert.Equal("1,2,3,4", string.Join(",", seen));
+    }
+
+    private static void FrameTail()
+    {
+        using var pump = new ManagedPlayerLoop();
+        PlayerLoopHelper.SetStrategy(PlayerLoopTiming.PreUpdate, pump);
+        var seen = new List<int>();
+        bool Visit(in LuminTaskState state)
+        {
+            seen.Add((int)state.State!);
+            return false;
+        }
+
+        int tick = 0;
+        pump.AddAction(default, (in LuminTaskState _) =>
+        {
+            if (++tick != 1) { seen.Add(1); return false; }
+            for (int i = 2; i <= 7; i++) pump.AddAction(new LuminTaskState(default, default, i), Visit);
+            return true;
+        });
+        pump.AddAction(default, static (in LuminTaskState _) => false);
+        long bytes = LuminTaskSource.GetStorageStatistics().SchedulerArrayBytes;
+        pump.RunCore();
+        Assert.Equal(0, seen.Count);
+        Assert.Equal(bytes, LuminTaskSource.GetStorageStatistics().SchedulerArrayBytes);
+        pump.AddAction(new LuminTaskState(default, default, 8), Visit);
+        pump.RunCore();
+        pump.RunCore();
+        Assert.True(seen.SequenceEqual(Enumerable.Range(1, 8)));
     }
 
     private static void FrameTrimAndGrowth()

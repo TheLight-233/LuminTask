@@ -15,7 +15,6 @@ public class ManagedPlayerLoop : IPlayLoopStrategy
     private Buffers? _buffers;
     private readonly bool _timerDriven;
     private bool _running, _closed;
-    private int _accepted;
     private StorageGate _gate;
 
     public ManagedPlayerLoop(bool timerDriven = false) => _timerDriven = timerDriven;
@@ -25,10 +24,11 @@ public class ManagedPlayerLoop : IPlayLoopStrategy
 
     private class Buffers
     {
-        internal Ring<(LuminTaskState State, MoveNext Step)> Incoming;
         internal Ring<Action> Continuations;
         internal (LuminTaskState State, MoveNext Step)[]? Active;
-        internal int ActiveCount;
+        // The prefix belongs to the current pass. New admissions append after it.
+        // Count includes the tail and any holes until the pass finishes.
+        internal int ActiveCount, Count;
         // One past the index owned by the pump. Zero when the pass is idle.
         internal int ActiveCursor;
 
@@ -36,7 +36,7 @@ public class ManagedPlayerLoop : IPlayLoopStrategy
         {
             if (size == 0) { Active = null; return; }
             var items = new (LuminTaskState, MoveNext)[size];
-            if (ActiveCount != 0) Array.Copy(Active!, items, ActiveCount);
+            if (Count != 0) Array.Copy(Active!, items, Count);
             Active = items;
         }
     }
@@ -73,7 +73,7 @@ public class ManagedPlayerLoop : IPlayLoopStrategy
                 count++;
             }
             if (count != ActiveCount) Array.Clear(Active!, count, ActiveCount - count);
-            ActiveCount = count;
+            Count = ActiveCount = count;
         }
 #endif
     }
@@ -143,22 +143,6 @@ public class ManagedPlayerLoop : IPlayLoopStrategy
             Count--;
             return item;
         }
-
-        internal void TransferTo(T[] target, int offset, int count)
-        {
-            var items = _items!;
-            int first = Math.Min(count, items.Length - _head);
-            Array.Copy(items, _head, target, offset, first);
-            Array.Clear(items, _head, first);
-            int wrapped = count - first;
-            if (wrapped != 0)
-            {
-                Array.Copy(items, 0, target, offset + first, wrapped);
-                Array.Clear(items, 0, wrapped);
-            }
-            _head = (_head + count) & (items.Length - 1);
-            Count -= count;
-        }
     }
 
     public void AddAction(LuminTaskState state, MoveNext moveNext)
@@ -168,15 +152,13 @@ public class ManagedPlayerLoop : IPlayLoopStrategy
         try
         {
             var buffers = Start();
-            if (_accepted >= (buffers.Active?.Length ?? 0))
-                buffers.ResizeActive(CapacityFor(_accepted + 1));
-            // An idle manual pump can admit work straight into its next pass. While
-            // stepping, new work must still follow all survivors of the current pass.
-            if (!_timerDriven && !_running && buffers.Incoming.Count == 0)
-                buffers.Active![buffers.ActiveCount++] = (state, moveNext);
-            else
-                buffers.Incoming.Put((state, moveNext));
-            _accepted++;
+            int index = buffers.Count;
+            if (index >= (buffers.Active?.Length ?? 0))
+                buffers.ResizeActive(CapacityFor(index + 1));
+            buffers.Active![index] = (state, moveNext);
+            buffers.Count = index + 1;
+            if (!_timerDriven && !_running && index == buffers.ActiveCount)
+                buffers.ActiveCount = index + 1;
         }
         finally { _gate.Exit(); }
     }
@@ -195,23 +177,22 @@ public class ManagedPlayerLoop : IPlayLoopStrategy
         {
             if (_closed) throw new ObjectDisposedException(nameof(ManagedPlayerLoop));
             var driver = (TimerBuffers)(_buffers ??= new TimerBuffers());
-            if (_running || driver.Incoming.Count != 0 || driver.Continuations.Count != 0 ||
-                (_accepted != 0 && driver.WakeAt == 0)) return false;
+            if (_running || driver.Count != driver.ActiveCount || driver.Continuations.Count != 0 ||
+                (driver.Count != 0 && driver.WakeAt == 0)) return false;
 
-            if (_accepted >= (driver.Active?.Length ?? 0))
+            if (driver.Count >= (driver.Active?.Length ?? 0))
             {
                 // Repeated external completions of distant waits must not grow the queue.
                 driver.TrimParked();
-                _accepted = driver.ActiveCount;
-                if (_accepted >= (driver.Active?.Length ?? 0)) driver.ResizeActive(CapacityFor(_accepted + 1));
+                if (driver.Count >= (driver.Active?.Length ?? 0)) driver.ResizeActive(CapacityFor(driver.Count + 1));
             }
-            if (_accepted == 0 || deadline < driver.WakeAt)
+            if (driver.Count == 0 || deadline < driver.WakeAt)
             {
                 EnsureTimer(driver);
                 driver.Park(deadline);
             }
             driver.Active![driver.ActiveCount++] = (state, DelayPromise.DeadlineAction);
-            _accepted++;
+            driver.Count = driver.ActiveCount;
             return true;
         }
         finally { _gate.Exit(); }
@@ -245,7 +226,7 @@ public class ManagedPlayerLoop : IPlayLoopStrategy
                 return buffers;
             }
 #endif
-            if (_accepted != 0 || buffers.Continuations.Count != 0) return buffers;
+            if (buffers.Count != 0 || buffers.Continuations.Count != 0) return buffers;
             EnsureTimer(driver).Change(0, 1);
         }
         return buffers;
@@ -268,7 +249,7 @@ public class ManagedPlayerLoop : IPlayLoopStrategy
             try
             {
                 if (_running || _closed || !ReferenceEquals(buffers, _buffers)) return;
-                if (_accepted == 0 && buffers.Continuations.Count == 0)
+                if (buffers.Count == 0 && buffers.Continuations.Count == 0)
                 {
                     if (_timerDriven) ((TimerBuffers)buffers).Timer?.Change(Timeout.Infinite, Timeout.Infinite);
                     return;
@@ -312,10 +293,10 @@ public class ManagedPlayerLoop : IPlayLoopStrategy
                     if (_timerDriven && !_closed)
                     {
                         var driver = (TimerBuffers)buffers;
-                        if (_accepted == 0 && buffers.Continuations.Count == 0)
+                        if (buffers.Count == 0 && buffers.Continuations.Count == 0)
                             driver.Timer?.Change(Timeout.Infinite, Timeout.Infinite);
 #if NET8_0_OR_GREATER
-                        else if (nextDeadline != 0 && buffers.Incoming.Count == 0 && buffers.Continuations.Count == 0)
+                        else if (nextDeadline != 0 && buffers.Count == buffers.ActiveCount && buffers.Continuations.Count == 0)
                         {
                             driver.Park(nextDeadline);
                         }
@@ -336,21 +317,12 @@ public class ManagedPlayerLoop : IPlayLoopStrategy
     // check avoids reopening the gate before claiming the first work item.
     private (LuminTaskState State, MoveNext Step)[]? BeginActive(Buffers buffers, out int count)
     {
-        int incoming = buffers.Incoming.Count;
-        if (_timerDriven && incoming > 1000) incoming = 1000;
-        var active = buffers.Active;
-        if (incoming >= 8)
-        {
-            buffers.Incoming.TransferTo(active!, buffers.ActiveCount, incoming);
-            buffers.ActiveCount += incoming;
-        }
-        else
-        {
-            for (int i = 0; i < incoming; i++) active![buffers.ActiveCount++] = buffers.Incoming.Take();
-        }
-        count = buffers.ActiveCount;
+        count = buffers.Count;
+        if (_timerDriven && count - buffers.ActiveCount > 1000)
+            count = buffers.ActiveCount + 1000;
+        buffers.ActiveCount = count;
         if (count != 0) buffers.ActiveCursor = 1;
-        return active;
+        return buffers.Active;
     }
 
     private long RunActive(Buffers buffers, (LuminTaskState State, MoveNext Step)[] active, int count)
@@ -416,11 +388,28 @@ public class ManagedPlayerLoop : IPlayLoopStrategy
                 else
                 {
                     active[index] = default;
-                    _accepted--;
                 }
 
                 if (++index == count)
                 {
+                    // The gate stabilizes the tail, including any work appended
+                    // by callbacks. Array.Copy permits the two ranges to overlap.
+                    int tail = buffers.Count - count;
+                    if (tail != 0 && survivors != count)
+                    {
+                        if (tail == 1)
+                        {
+                            active[survivors] = active[count];
+                            active[count] = default;
+                        }
+                        else
+                        {
+                            Array.Copy(active, count, active, survivors, tail);
+                            int clear = Math.Max(count, survivors + tail);
+                            Array.Clear(active, clear, buffers.Count - clear);
+                        }
+                    }
+                    buffers.Count = survivors + tail;
                     buffers.ActiveCount = survivors;
                     buffers.ActiveCursor = 0;
                     return nextDeadline;
@@ -433,7 +422,6 @@ public class ManagedPlayerLoop : IPlayLoopStrategy
 
             canceled = work.State;
             active[index] = default;
-            _accepted--;
         }
         finally { _gate.Exit(); }
         if (keep) Cancel(canceled);
@@ -469,7 +457,7 @@ public class ManagedPlayerLoop : IPlayLoopStrategy
             _gate.Enter();
             try
             {
-                return _buffers == null ? 0 : _buffers.Incoming.Bytes + _buffers.Continuations.Bytes
+                return _buffers == null ? 0 : _buffers.Continuations.Bytes
                     + (long)(_buffers.Active?.Length ?? 0) * Unsafe.SizeOf<(LuminTaskState, MoveNext)>();
             }
             finally { _gate.Exit(); }
@@ -483,20 +471,18 @@ public class ManagedPlayerLoop : IPlayLoopStrategy
         {
             if (_buffers == null) return;
 #if NET8_0_OR_GREATER
-            if (!_running && _buffers is TimerBuffers { WakeAt: not 0 } parked && parked.Incoming.Count == 0)
+            if (!_running && _buffers is TimerBuffers { WakeAt: not 0 } parked && parked.Count == parked.ActiveCount)
             {
                 parked.TrimParked();
-                _accepted = parked.ActiveCount;
             }
 #endif
-            if (!_running && _accepted == 0 && _buffers.Continuations.Count == 0)
+            if (!_running && _buffers.Count == 0 && _buffers.Continuations.Count == 0)
             {
                 if (_buffers is TimerBuffers driver) driver.Timer?.Dispose();
                 _buffers = null;
                 return;
             }
-            _buffers.Incoming.Trim();
-            int needed = Math.Max(_accepted, _buffers.ActiveCount);
+            int needed = _buffers.Count;
             int size = needed == 0 ? 0 : CapacityFor(needed);
             if (size < (_buffers.Active?.Length ?? 0)) _buffers.ResizeActive(size);
             _buffers.Continuations.Trim();
@@ -527,16 +513,15 @@ public class ManagedPlayerLoop : IPlayLoopStrategy
             _closed = true;
             if (buffers is TimerBuffers driver) driver.Timer?.Dispose();
             _buffers = null;
-            _accepted = cursor > 0 ? 1 : 0;
         }
         finally { _gate.Exit(); }
         if (buffers == null) return;
 
         // Dispose owns the queues after close, apart from the current entry which
         // the pump may still be reading. Drain everything else in logical order.
-        while (buffers.Incoming.Count != 0) Cancel(buffers.Incoming.Take().State);
         if (buffers.Active is { } active)
         {
+            DrainActive(active, buffers.ActiveCount, buffers.Count);
             DrainActive(active, cursor, buffers.ActiveCount);
             if (cursor != 0) DrainActive(active, 0, cursor - 1);
         }
