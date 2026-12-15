@@ -980,13 +980,16 @@ internal static class RuntimeV2Tests
         var one = LuminTask.FromResult("one");
         var batch = LuminTask.WhenEach(one, LuminTask.FromResult("two"), one, LuminTask.FromResult("four"));
         var reader = batch.GetAsyncEnumerator();
+        Assert.True(reader.Current.Result == null);
         foreach (string value in new[] { "one", "two", "one", "four" })
         {
             Assert.True(reader.MoveNextAsync().GetResult());
             Assert.Equal(value, reader.Current.GetResult());
         }
         Assert.False(reader.MoveNextAsync().GetResult());
+        Assert.Equal("four", reader.Current.GetResult());
         reader.DisposeAsync().GetResult();
+        Assert.True(reader.Current.Result == null);
         Assert.False(reader.MoveNextAsync().GetResult());
         try { batch.GetAsyncEnumerator(); Assert.Fail("expected single consumption"); }
         catch (InvalidOperationException) { }

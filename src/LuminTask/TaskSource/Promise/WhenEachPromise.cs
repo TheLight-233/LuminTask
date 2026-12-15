@@ -68,11 +68,14 @@ internal sealed class InlineBatch<T> : ILuminTaskAsyncEnumerable<WhenEachResult<
     private StorageGate _gate;
     private CancellationToken _token;
     private T _first, _second, _third, _fourth;
-    private readonly int _count;
-    private int _index = -1;
-    public WhenEachResult<T> Current { get; private set; }
+    private readonly byte _count;
+    private sbyte _index = -1;
 
-    internal InlineBatch(int count, T first, T second = default!, T third = default!, T fourth = default!)
+    // After the first move, its field holds the current value. An inline
+    // success never needs a stored exception or a fifth copy of T.
+    public WhenEachResult<T> Current => _index > 0 ? new WhenEachResult<T>(_first) : default;
+
+    internal InlineBatch(byte count, T first, T second = default!, T third = default!, T fourth = default!)
     {
         _count = count;
         _first = first;
@@ -113,13 +116,15 @@ internal sealed class InlineBatch<T> : ILuminTaskAsyncEnumerable<WhenEachResult<
             return CompletedTasks.False();
         }
 
-        _index = index + 1;
-        ref T item = ref _first;
-        if (index == 1) item = ref _second;
-        else if (index == 2) item = ref _third;
-        else if (index == 3) item = ref _fourth;
-        Current = new WhenEachResult<T>(item);
-        item = default!;
+        if (index != 0)
+        {
+            ref T item = ref _second;
+            if (index == 2) item = ref _third;
+            else if (index == 3) item = ref _fourth;
+            _first = item;
+            item = default!;
+        }
+        _index = (sbyte)(index + 1);
         _gate.Exit();
         return CompletedTasks.True();
     }
@@ -127,10 +132,10 @@ internal sealed class InlineBatch<T> : ILuminTaskAsyncEnumerable<WhenEachResult<
     public LuminTask DisposeAsync()
     {
         _gate.Enter();
-        if (_index < _count) _first = _second = _third = _fourth = default!;
-        _index = _count;
+        _first = default!;
+        if (_index < _count) _second = _third = _fourth = default!;
+        _index = -2;
         _token = default;
-        Current = default;
         _gate.Exit();
         return default;
     }
