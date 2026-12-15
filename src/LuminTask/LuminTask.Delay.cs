@@ -2,9 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Threading;
-using LuminThread.TaskSource;
-using LuminThread.TaskSource.Promise;
-using LuminThread.Utility;
+using LuminThread.Interface;
 
 namespace LuminThread;
 
@@ -19,7 +17,7 @@ public partial struct LuminTask
             throw new ArgumentOutOfRangeException(nameof(millisecondsDelay));
         if (millisecondsDelay == 0) return default;
         long start = Stopwatch.GetTimestamp();
-        long duration = DelayPromise.MillisecondsToStopwatchTicks(millisecondsDelay);
+        long duration = MillisecondsToStopwatchTicks(millisecondsDelay);
         var state = new LuminTaskState(RentTimerSlot(start, duration), default);
 #if NET8_0_OR_GREATER
         loopTiming = PlayerLoopHelper.ResolveTiming(loopTiming);
@@ -27,7 +25,7 @@ public partial struct LuminTask
             PlayerLoopHelper.ScheduleDeadline(state, duration == long.MaxValue ? long.MaxValue : start + duration);
         else
 #endif
-            PlayerLoopHelper.Schedule(loopTiming, state, DelayPromise.MoveNextAction);
+            PlayerLoopHelper.Schedule(loopTiming, state, DelayStep);
         return new LuminTask(state.Handle);
     }
 
@@ -44,13 +42,13 @@ public partial struct LuminTask
             return CompletedTask();
 
         long start = Stopwatch.GetTimestamp();
-        long duration = DelayPromise.MillisecondsToStopwatchTicks(millisecondsDelay);
+        long duration = MillisecondsToStopwatchTicks(millisecondsDelay);
         var handle = RentTimerSlot(start, duration);
 
         if (cancelImmediately && cancellationToken.CanBeCanceled)
             AttachCancellation(handle, cancellationToken);
 
-        PlayerLoopHelper.Schedule(loopTiming, new LuminTaskState(handle, cancellationToken), DelayPromise.MoveNextAction);
+        PlayerLoopHelper.Schedule(loopTiming, new LuminTaskState(handle, cancellationToken), DelayStep);
         return new LuminTask(handle);
     }
 
@@ -81,4 +79,42 @@ public partial struct LuminTask
         return (int)totalMilliseconds;
     }
 
+    // Start and duration share the inline fields of the slot.
+    internal static bool DelayStep(in LuminTaskState state)
+    {
+        if (state.CancellationToken.IsCancellationRequested)
+        {
+            LuminTaskSource.TrySetCanceled(state.Handle, state.CancellationToken);
+            return false;
+        }
+
+#if NET8_0_OR_GREATER
+        return PollDelay(in state, out _);
+    }
+
+    internal static bool PollDelay(in LuminTaskState state, out long deadline)
+    {
+        deadline = long.MaxValue;
+#endif
+        var page = SlotStore.Find(state.Handle, out int index);
+        if (page == null) return false;
+        var slot = page.GetSlot(index);
+        if (!LuminTaskSource.EnterAwaitedDelay(ref slot, state.Handle, out long control)) return false;
+        if (Stopwatch.GetTimestamp() - slot.Data.First < slot.Data.Second)
+        {
+#if NET8_0_OR_GREATER
+            if (slot.Data.Second != long.MaxValue) deadline = slot.Data.First + slot.Data.Second;
+#endif
+            Volatile.Write(ref slot.Control, control);
+            return true;
+        }
+        LuminTaskSource.Publish(ref slot, state.Handle, control, LuminTaskStatus.Succeeded);
+        return false;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static long MillisecondsToStopwatchTicks(int milliseconds)
+        => milliseconds == System.Threading.Timeout.Infinite
+            ? long.MaxValue
+            : (long)(milliseconds * ((double)Stopwatch.Frequency / 1000D));
 }

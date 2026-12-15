@@ -1,10 +1,5 @@
-using LuminThread.Interface;
-using LuminThread.TaskSource;
-using LuminThread.TaskSource.Promise;
-
 namespace LuminThread;
 
-using System;
 using System.Runtime.CompilerServices;
 using System.Threading;
 
@@ -28,7 +23,7 @@ public partial struct LuminTask
     private static LuminTask QueueYield(PlayerLoopTiming timing, CancellationToken token)
     {
         var handle = RentSlot();
-        PlayerLoopHelper.Schedule(timing, new LuminTaskState(handle, token), YieldPromise.MoveNextAction);
+        PlayerLoopHelper.Schedule(timing, new LuminTaskState(handle, token), YieldStep);
         return new LuminTask(handle);
     }
 
@@ -47,8 +42,20 @@ public partial struct LuminTask
         var handle = RentSlot();
         AttachCancellation(handle, cancellationToken);
 
-        PlayerLoopHelper.Schedule(timing, new LuminTaskState(handle, cancellationToken), YieldPromise.MoveNextAction);
+        PlayerLoopHelper.Schedule(timing, new LuminTaskState(handle, cancellationToken), YieldStep);
 
         return new LuminTask(handle);
+    }
+
+    private static bool YieldStep(in LuminTaskState state)
+    {
+        if (state.CancellationToken.IsCancellationRequested)
+        {
+            LuminTaskSource.TrySetCanceled(state.Handle, state.CancellationToken);
+            return false;
+        }
+
+        LuminTaskSource.TrySetResult(state.Handle);
+        return false;
     }
 }

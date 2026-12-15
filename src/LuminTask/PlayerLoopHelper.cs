@@ -125,7 +125,7 @@ namespace LuminThread
                 // A replacement strategy owns its scheduling ABI, including the DotNet timing.
                 if (strategy!.GetType() == typeof(ManagedPlayerLoop))
                     ((ManagedPlayerLoop)strategy).AddDeadline(state, deadline);
-                else strategy.AddAction(state, TaskSource.Promise.DelayPromise.MoveNextAction);
+                else strategy.AddAction(state, LuminTask.DelayStep);
             }
             catch
             {

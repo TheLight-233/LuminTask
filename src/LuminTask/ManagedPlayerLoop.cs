@@ -3,7 +3,6 @@ using System.Threading;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using LuminThread.Interface;
-using LuminThread.TaskSource.Promise;
 using LuminThread.Utility;
 
 namespace LuminThread;
@@ -72,6 +71,10 @@ public class ManagedPlayerLoop : IPlayLoopStrategy
     {
         internal Timer? Timer;
 #if NET8_0_OR_GREATER
+        // A distinct delegate identifies waits that need no intervening ticks.
+        internal static readonly MoveNext DeadlineAction = PollDeadline;
+        private static bool PollDeadline(in LuminTaskState state) => LuminTask.PollDelay(in state, out _);
+
         // Zero means periodic ticks. MaxValue is an infinite one-shot wait.
         internal long WakeAt;
 
@@ -139,8 +142,8 @@ public class ManagedPlayerLoop : IPlayLoopStrategy
 #if NET8_0_OR_GREATER
     internal void AddDeadline(LuminTaskState state, long deadline)
     {
-        if (!_timerDriven) AddAction(state, DelayPromise.MoveNextAction);
-        else if (!TryParkDeadline(state, deadline)) AddAction(state, DelayPromise.DeadlineAction);
+        if (!_timerDriven) AddAction(state, LuminTask.DelayStep);
+        else if (!TryParkDeadline(state, deadline)) AddAction(state, TimerBuffers.DeadlineAction);
     }
 
     private bool TryParkDeadline(LuminTaskState state, long deadline)
@@ -164,7 +167,7 @@ public class ManagedPlayerLoop : IPlayLoopStrategy
                 EnsureTimer(driver);
                 driver.Park(deadline);
             }
-            driver.Active![driver.ActiveCount++] = (state, DelayPromise.DeadlineAction);
+            driver.Active![driver.ActiveCount++] = (state, TimerBuffers.DeadlineAction);
             driver.Count = driver.ActiveCount;
             return true;
         }
@@ -316,9 +319,9 @@ public class ManagedPlayerLoop : IPlayLoopStrategy
         try
         {
 #if NET8_0_OR_GREATER
-            if (_timerDriven && ReferenceEquals(work.Step, DelayPromise.DeadlineAction))
+            if (_timerDriven && ReferenceEquals(work.Step, TimerBuffers.DeadlineAction))
             {
-                keep = DelayPromise.Poll(in work.State, out long deadline);
+                keep = LuminTask.PollDelay(in work.State, out long deadline);
                 if (keep) nextDeadline = Math.Min(nextDeadline, deadline);
             }
             else
