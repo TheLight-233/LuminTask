@@ -141,7 +141,7 @@ internal static class LuminTaskResultBridge
         if ((control & LuminTaskSource.KindMask) != kind)
             ThrowMismatchedRead(control, payload, consume);
         if (kind < LuminTaskSource.Reference)
-            return Unsafe.ReadUnaligned<T>(ref Unsafe.As<Inline16, byte>(ref data));
+            return data.Read<T>();
         if (kind == LuminTaskSource.Reference) return (T)payload!;
         return ReadCell<T>(payload, consume);
     }

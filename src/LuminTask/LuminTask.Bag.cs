@@ -19,6 +19,18 @@ public static class LuminTaskBag
 internal struct Inline16
 {
     internal long First, Second;
+
+    // Only used for reference-free inline values after the result kind check.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal T Read<T>()
+    {
+        ref byte source = ref Unsafe.As<Inline16, byte>(ref this);
+        if (Unsafe.SizeOf<IntPtr>() == 8 || Unsafe.SizeOf<T>() <= 4)
+            return Unsafe.ReadUnaligned<T>(ref source);
+        T value = default!;
+        Unsafe.CopyBlockUnaligned(ref Unsafe.As<T, byte>(ref value), ref source, (uint)Unsafe.SizeOf<T>());
+        return value;
+    }
 }
 
 internal abstract class SlotProducer
@@ -381,7 +393,7 @@ internal static class SlotStore
             var slot = page.GetSlot(offset);
             if ((Volatile.Read(ref slot.Control) & mask) == expected)
             {
-                value = Unsafe.ReadUnaligned<T>(ref Unsafe.As<Inline16, byte>(ref slot.Data));
+                value = slot.Data.Read<T>();
                 ReturnSlot(page, offset, ref slot);
                 _gate.Exit();
                 LuminTaskLeakTracker.OnReturn(handle);

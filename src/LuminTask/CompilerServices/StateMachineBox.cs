@@ -18,8 +18,16 @@ internal static class AwaiterLayout<TAwaiter>
         default(TAwaiter) is ILuminTaskAwaiter task ? task.HandleOffset : -1;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static ulong ReadHandle(ref TAwaiter awaiter, int offset) =>
-        Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref Unsafe.As<TAwaiter, byte>(ref awaiter), offset));
+    internal static ulong ReadHandle(ref TAwaiter awaiter, int offset)
+    {
+        ref byte source = ref Unsafe.Add(ref Unsafe.As<TAwaiter, byte>(ref awaiter), offset);
+        if (Unsafe.SizeOf<IntPtr>() == 8) return Unsafe.ReadUnaligned<ulong>(ref source);
+        // A packed awaiter can place its handle on a four-byte boundary.
+        // Preserve native byte order without a wide typed load on 32-bit IL2CPP.
+        ulong handle = 0;
+        Unsafe.CopyBlockUnaligned(ref Unsafe.As<ulong, byte>(ref handle), ref source, sizeof(ulong));
+        return handle;
+    }
 }
 
 internal abstract class StateMachineBox : SlotProducer, ILuminCacheNode

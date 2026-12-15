@@ -52,6 +52,7 @@ public sealed partial class SmokeEntry : MonoBehaviour
         await CheckSchedulingAndJoins();
         await CheckValueTaskContext();
         CheckRunnerLayout();
+        CheckWideResults();
         var asset = await Resources.LoadAsync<TextAsset>("lumin-smoke").ToLuminTask();
         Check(asset is TextAsset text && text.text == "lumin", "ResourceRequest result");
 
@@ -100,6 +101,41 @@ public sealed partial class SmokeEntry : MonoBehaviour
         await ready;
         Check(result.Count == 3, "Runner lost the managed payload across suspension");
         return result.Item;
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential, Pack = 1)]
+    private struct PackedNine
+    {
+        public byte Tag;
+        public long Value;
+    }
+
+    private static async LuminTask<long> ReadWide(LuminTask<int> first, LuminTask<long> second)
+    {
+        int tag = await first;
+        long value = await second;
+        return value ^ tag;
+    }
+
+    private static void CheckWideResults()
+    {
+        const long bits = unchecked((long)0xFEDCBA9876543210UL);
+        var a = LuminTaskSource.Create<int>(out var first);
+        var b = LuminTaskSource.Create<long>(out var second);
+        var result = ReadWide(a, b);
+        LuminTaskSource.SetResult(first, 7);
+        Check(!result.IsCompleted, "Wide result failed to suspend");
+        LuminTaskSource.SetResult(second, bits);
+        Check(result.GetResult() == (bits ^ 7), "Wide handle or result lost bits");
+        var odd = LuminTaskSource.Create<PackedNine>(out var third);
+        LuminTaskSource.SetResult(third, new PackedNine { Tag = 0xAB, Value = bits });
+        var item = odd.GetResult();
+        Check(item.Tag == 0xAB && item.Value == bits, "Packed result changed");
+        var pair = LuminTaskSource.Create<(long, long)>(out var fourth);
+        LuminTaskSource.SetResult(fourth, (bits, ~bits));
+        var values = pair.GetResult();
+        Check(values.Item1 == bits && values.Item2 == ~bits, "Sixteen-byte result changed");
+        Debug.Log("LUMIN_WIDE_READ_PASS pointerBytes=" + IntPtr.Size);
     }
 
     private static void CheckRunnerLayout()
