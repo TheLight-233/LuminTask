@@ -18,6 +18,12 @@ Each page embeds a contiguous column of control words and uses a bitmap to track
 
 `CopyActiveSlots` reads the control column into caller-owned storage while the allocator gate stabilizes lease identities. It reads each slot's state independently, since publication continues on the slot's own gate. The Unity Editor monitor samples through this API. Task allocation, completion and consumption require no recording work for the monitor.
 
+## Player-loop storage and 32-bit reads
+
+The pump snapshots an active prefix at the start of a pass. Actions added while stepping append after that boundary. At the end of the pass, it places the tail after the surviving waits and clears vacated references. Trimming and growth copy the whole occupied range, including the tail. Shutdown drains the tail before the remaining prefix and leaves the borrowed item to the executing callback. Continuations use a separate FIFO of delegates.
+
+A packed awaiter can put its 64-bit handle on a four-byte boundary. On 32-bit targets, typed unaligned accesses must be at most four bytes. Check `Unsafe.SizeOf<IntPtr>()` and copy wider handles and reference-free inline results with `Unsafe.CopyBlockUnaligned`. Preserve native byte order and the complete generation. Reference-containing values stay in GC-tracked storage.
+
 ## Cancellation and AOT reachability
 
 Short delay and predicate overloads have no dependency on immediate cancellation. Keep that call graph separate so Unity can strip callback bindings. A cancelable registration owns its callback state until publication detaches it. A callback can run before registration returns, so the registering thread releases the binding itself if the slot is already terminal. Callbacks read the token and generation-checked handle before publication, which may recycle the binding reentrantly.
