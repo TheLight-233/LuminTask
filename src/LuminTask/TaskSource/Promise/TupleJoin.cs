@@ -6,10 +6,10 @@ namespace LuminThread.TaskSource.Promise;
 
 // The public heterogeneous overloads have three tuple shapes. Only their typed
 // field reads and output construction differ; CombinerNode owns the lifecycle.
-// Both modes reuse the same node. Each overload rents its own result shape so
-// unused rental paths can be stripped from AOT builds.
+// Only WhenAny references Race. A player using WhenAll alone does not need
+// to instantiate, construct or publish the extra indexed result tuple.
 
-internal sealed class TupleJoin<T1, T2> : CombinerNode
+internal class TupleJoin<T1, T2> : CombinerNode
 {
     private T1 _value1 = default!;
     private T2 _value2 = default!;
@@ -45,15 +45,19 @@ internal sealed class TupleJoin<T1, T2> : CombinerNode
 
     protected override void Publish(int index)
     {
-        if (Any)
+        var result = (_value1, _value2);
+        Clear();
+        LuminTaskResultBridge.TrySetResult(Handle, in result);
+    }
+
+    internal static TupleJoin<T1, T2> TakeRace() =>
+        (Race?)LuminTaskIdleCache.Take(typeof(Race)) ?? new Race();
+
+    private sealed class Race : TupleJoin<T1, T2>
+    {
+        protected override void Publish(int index)
         {
             var result = (index, index == 0 ? _value1 : default!, index == 1 ? _value2 : default!);
-            Clear();
-            LuminTaskResultBridge.TrySetResult(Handle, in result);
-        }
-        else
-        {
-            var result = (_value1, _value2);
             Clear();
             LuminTaskResultBridge.TrySetResult(Handle, in result);
         }
@@ -66,7 +70,7 @@ internal sealed class TupleJoin<T1, T2> : CombinerNode
     }
 }
 
-internal sealed class TupleJoin<T1, T2, T3> : CombinerNode
+internal class TupleJoin<T1, T2, T3> : CombinerNode
 {
     private T1 _value1 = default!;
     private T2 _value2 = default!;
@@ -106,15 +110,19 @@ internal sealed class TupleJoin<T1, T2, T3> : CombinerNode
 
     protected override void Publish(int index)
     {
-        if (Any)
+        var result = (_value1, _value2, _value3);
+        Clear();
+        LuminTaskResultBridge.TrySetResult(Handle, in result);
+    }
+
+    internal static TupleJoin<T1, T2, T3> TakeRace() =>
+        (Race?)LuminTaskIdleCache.Take(typeof(Race)) ?? new Race();
+
+    private sealed class Race : TupleJoin<T1, T2, T3>
+    {
+        protected override void Publish(int index)
         {
             var result = (index, index == 0 ? _value1 : default!, index == 1 ? _value2 : default!, index == 2 ? _value3 : default!);
-            Clear();
-            LuminTaskResultBridge.TrySetResult(Handle, in result);
-        }
-        else
-        {
-            var result = (_value1, _value2, _value3);
             Clear();
             LuminTaskResultBridge.TrySetResult(Handle, in result);
         }
@@ -128,7 +136,7 @@ internal sealed class TupleJoin<T1, T2, T3> : CombinerNode
     }
 }
 
-internal sealed class TupleJoin<T1, T2, T3, T4> : CombinerNode
+internal class TupleJoin<T1, T2, T3, T4> : CombinerNode
 {
     private T1 _value1 = default!;
     private T2 _value2 = default!;
@@ -172,15 +180,19 @@ internal sealed class TupleJoin<T1, T2, T3, T4> : CombinerNode
 
     protected override void Publish(int index)
     {
-        if (Any)
+        var result = (_value1, _value2, _value3, _value4);
+        Clear();
+        LuminTaskResultBridge.TrySetResult(Handle, in result);
+    }
+
+    internal static TupleJoin<T1, T2, T3, T4> TakeRace() =>
+        (Race?)LuminTaskIdleCache.Take(typeof(Race)) ?? new Race();
+
+    private sealed class Race : TupleJoin<T1, T2, T3, T4>
+    {
+        protected override void Publish(int index)
         {
             var result = (index, index == 0 ? _value1 : default!, index == 1 ? _value2 : default!, index == 2 ? _value3 : default!, index == 3 ? _value4 : default!);
-            Clear();
-            LuminTaskResultBridge.TrySetResult(Handle, in result);
-        }
-        else
-        {
-            var result = (_value1, _value2, _value3, _value4);
             Clear();
             LuminTaskResultBridge.TrySetResult(Handle, in result);
         }
