@@ -93,6 +93,7 @@ public static class BasicTests
         await r.Run("RunOnThreadPool family overloads and cancellation", RunOnThreadPoolOverloads);
         await r.Run("Forget surfaces exceptions through the handler", ForgetExceptionHandler);
         await r.Run("ContinueWith chains a continuation", ContinueWithChains);
+        await r.Run("continuations transfer child handles and release inputs", ContinuationOwnership);
         await r.Run("Timeout aborts a hanging task", TimeoutAborts);
         await r.Run("Timeout passes through a pending inner value", TimeoutPassesThroughPendingValues);
         await r.Run("WaitUntil and WaitUntilCanceled complete", WaitUntilCompletes);
@@ -688,6 +689,51 @@ public static class BasicTests
 
         var ex = await caught.Task;
         Assert.Equal(typeof(InvalidOperationException), ex.GetType());
+    }
+
+    private static void ContinuationOwnership()
+    {
+        const PlayerLoopTiming timing = PlayerLoopTiming.PreUpdate;
+        using var pump = new ManagedPlayerLoop();
+        PlayerLoopHelper.SetStrategy(timing, pump);
+        int live = LuminTaskBag.GetLiveCount();
+        int invoked = 0;
+        var a = LuminTask.CompletedTask().ContinueWith(() => { invoked++; }, timing);
+        var b = LuminTask.FromResult(4).ContinueWith(value => { invoked += value; }, timing);
+        var c = LuminTask.CompletedTask().ContinueWith(static () => 9, timing);
+        var d = LuminTask.FromResult("test").ContinueWith(static value => value.Length, timing);
+        var e = LuminTask.CompletedTask().ContinueWith(static () => LuminTask.CompletedTask(), timing);
+        var f = LuminTask.FromResult(42).ContinueWith(static _ => LuminTask.CompletedTask(), timing);
+        var g = LuminTask.CompletedTask().ContinueWith(static () => LuminTask.FromResult("done"), timing);
+        ulong child = 0;
+        var h = LuminTaskSource.Create<int>(out var source).ContinueWith(
+            value => { invoked += value; return LuminTaskSource.Create<(string, long)>(out child); }, timing);
+        Assert.Equal(0, invoked);
+        pump.RunCore();
+        a.GetResult();
+        b.GetResult();
+        Assert.Equal(9, c.GetResult());
+        Assert.Equal(4, d.GetResult());
+        e.GetResult();
+        f.GetResult();
+        Assert.Equal("done", g.GetResult());
+        Assert.Equal(5, invoked);
+        Assert.True(LuminTaskSource.SetResult(source, 6));
+        pump.RunCore();
+        pump.RunCore();
+        Assert.False(h.IsCompleted);
+        Assert.Equal(11, invoked);
+        Assert.True(LuminTaskSource.SetResult(child, ("ready", 42L)));
+        pump.RunCore();
+        Assert.Equal(("ready", 42L), h.GetResult());
+
+        var abandoned = LuminTask.CompletedTask().ContinueWith(() => LuminTaskSource.Create<string>(out child), timing);
+        pump.RunCore();
+        pump.Dispose();
+        try { abandoned.GetResult(); Assert.Fail("expected shutdown cancellation"); }
+        catch (OperationCanceledException) { }
+        Assert.True(LuminTaskSource.SetResult(child, "late"));
+        Assert.Equal(live, LuminTaskBag.GetLiveCount());
     }
 
     private static async LuminTask ContinueWithChains()

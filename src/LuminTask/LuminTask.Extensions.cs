@@ -529,523 +529,159 @@ namespace LuminThread
 
         public static LuminTask ContinueWith<T>(this LuminTask<T> task, Action<T> continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.Default)
         {
-            return ContinueWithActionPromise<T>.Create(task, continuation, loopTiming);
+            return new(Chain<T>.Schedule(task._handle, task._result!, continuation, LuminTask.RentSlot(), loopTiming,
+                static (in Chain<T> input, Delegate callback, ulong output) =>
+                {
+                    ((Action<T>)callback)(input.Read());
+                    LuminTaskSource.TrySetResult(output);
+                    return 0;
+                }));
         }
 
         public static LuminTask<TR> ContinueWith<T, TR>(this LuminTask<T> task, Func<T, TR> continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.Default)
         {
-            return ContinueWithFuncPromise<T, TR>.Create(task, continuation, loopTiming);
+            return new(Chain<T>.Schedule(task._handle, task._result!, continuation, LuminTaskResultBridge.Rent<TR>(), loopTiming,
+                static (in Chain<T> input, Delegate callback, ulong output) =>
+                {
+                    var result = ((Func<T, TR>)callback)(input.Read());
+                    LuminTaskResultBridge.TrySetResult<TR>(output, in result);
+                    return 0;
+                }));
         }
 
         public static LuminTask ContinueWith<T>(this LuminTask<T> task, Func<T, LuminTask> continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.Default)
         {
-            return ContinueWithAsyncActionPromise<T>.Create(task, continuation, loopTiming);
+            return new(Chain<T>.Schedule(task._handle, task._result!, continuation, LuminTask.RentSlot(), loopTiming,
+                static (in Chain<T> input, Delegate callback, ulong output) =>
+                {
+                    var result = ((Func<T, LuminTask>)callback)(input.Read());
+                    if (result._handle != 0) return result._handle;
+                    LuminTaskSource.TrySetResult(output);
+                    return 0;
+                }));
         }
 
         public static LuminTask<TR> ContinueWith<T, TR>(this LuminTask<T> task, Func<T, LuminTask<TR>> continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.Default)
         {
-            return ContinueWithAsyncFuncPromise<T, TR>.Create(task, continuation, loopTiming);
+            return new(Chain<T>.Schedule(task._handle, task._result!, continuation, LuminTaskResultBridge.Rent<TR>(), loopTiming,
+                static (in Chain<T> input, Delegate callback, ulong output) =>
+                {
+                    var result = ((Func<T, LuminTask<TR>>)callback)(input.Read());
+                    if (result._handle != 0) return result._handle;
+                    LuminTaskResultBridge.TrySetResult<TR>(output, in result._result!);
+                    return 0;
+                }));
         }
 
         public static LuminTask ContinueWith(this LuminTask task, Action continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.Default)
         {
-            return ContinueWithActionPromise.Create(task, continuation, loopTiming);
+            return new(Chain<AsyncUnit>.Schedule(task._handle, default, continuation, LuminTask.RentSlot(), loopTiming,
+                static (in Chain<AsyncUnit> input, Delegate callback, ulong output) =>
+                {
+                    if (input.Handle != 0) LuminTaskSource.ConsumeVoid(input.Handle);
+                    ((Action)callback)();
+                    LuminTaskSource.TrySetResult(output);
+                    return 0;
+                }));
         }
 
         public static LuminTask<T> ContinueWith<T>(this LuminTask task, Func<T> continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.Default)
         {
-            return ContinueWithFuncPromise<T>.Create(task, continuation, loopTiming);
+            return new(Chain<AsyncUnit>.Schedule(task._handle, default, continuation, LuminTaskResultBridge.Rent<T>(), loopTiming,
+                static (in Chain<AsyncUnit> input, Delegate callback, ulong output) =>
+                {
+                    if (input.Handle != 0) LuminTaskSource.ConsumeVoid(input.Handle);
+                    var result = ((Func<T>)callback)();
+                    LuminTaskResultBridge.TrySetResult<T>(output, in result);
+                    return 0;
+                }));
         }
 
         public static LuminTask ContinueWith(this LuminTask task, Func<LuminTask> continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.Default)
         {
-            return ContinueWithAsyncActionPromise.Create(task, continuation, loopTiming);
+            return new(Chain<AsyncUnit>.Schedule(task._handle, default, continuation, LuminTask.RentSlot(), loopTiming,
+                static (in Chain<AsyncUnit> input, Delegate callback, ulong output) =>
+                {
+                    if (input.Handle != 0) LuminTaskSource.ConsumeVoid(input.Handle);
+                    var result = ((Func<LuminTask>)callback)();
+                    if (result._handle != 0) return result._handle;
+                    LuminTaskSource.TrySetResult(output);
+                    return 0;
+                }));
         }
 
         public static LuminTask<T> ContinueWith<T>(this LuminTask task, Func<LuminTask<T>> continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.Default)
         {
-            return ContinueWithAsyncFuncPromise<T>.Create(task, continuation, loopTiming);
-        }
-
-        private static LuminTaskStatus CheckContinuationInput(ulong input, ulong output)
-        {
-            if (input == 0) return LuminTaskStatus.Succeeded;
-            var status = LuminTaskSource.GetStatus(input);
-            if (status == LuminTaskStatus.Canceled || status == LuminTaskStatus.Faulted)
-                LuminTaskSource.ForwardIfCompleted(input, output);
-            return status;
-        }
-
-        private static bool ForwardContinuation(LuminTask task, ulong output)
-        {
-            if (task._handle != 0) return LuminTaskSource.ForwardIfCompleted(task._handle, output);
-            LuminTaskSource.TrySetResult(output);
-            return true;
-        }
-
-        private static bool ForwardContinuation<T>(in LuminTask<T> task, ulong output)
-        {
-            if (task._handle != 0) return LuminTaskSource.ForwardIfCompleted(task._handle, output);
-            LuminTaskResultBridge.TrySetResult<T>(output, in task._result!);
-            return true;
-        }
-
-        private static class ContinueWithActionPromise<T>
-        {
-            private static readonly MoveNext MoveNextAction = MoveNext;
-
-            [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public static LuminTask Create(LuminTask<T> task, Action<T> continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.Default)
-            {
-                var handle = LuminTask.RentSlot();
-                var stateTuple = StateTuple.Create((task, continuation));
-                var state = new LuminTaskState(handle, CancellationToken.None, stateTuple);
-
-                state.OnShutdown = static stateObject =>
+            return new(Chain<AsyncUnit>.Schedule(task._handle, default, continuation, LuminTaskResultBridge.Rent<T>(), loopTiming,
+                static (in Chain<AsyncUnit> input, Delegate callback, ulong output) =>
                 {
-                    var box = (StateTuple<(LuminTask<T>, Action<T>)>)stateObject;
-                    var input = box.Item.Item1._handle;
-                    box.Dispose();
-                    Drain(input);
-                };
-                PlayerLoopHelper.Schedule(loopTiming, state, MoveNextAction);
-                return new LuminTask(handle);
+                    if (input.Handle != 0) LuminTaskSource.ConsumeVoid(input.Handle);
+                    var result = ((Func<LuminTask<T>>)callback)();
+                    if (result._handle != 0) return result._handle;
+                    LuminTaskResultBridge.TrySetResult<T>(output, in result._result!);
+                    return 0;
+                }));
+        }
+
+        // All overloads own one input at a time. After invoking an async callback,
+        // keep only its child handle. The output type never enters the queued state.
+        private struct Chain<T>
+        {
+            internal delegate ulong Invoke(in Chain<T> input, Delegate callback, ulong output);
+
+            internal ulong Handle;
+            private T _value;
+            private Delegate? _callback;
+            private Invoke? _invoke;
+
+            internal readonly T Read() => Handle == 0 ? _value : LuminTaskResultBridge.Get<T>(Handle);
+
+            internal static ulong Schedule(ulong handle, T value, Delegate callback, ulong output,
+                PlayerLoopTiming timing, Invoke invoke)
+            {
+                var box = StateTuple.Create(new Chain<T>
+                {
+                    Handle = handle, _value = value, _callback = callback, _invoke = invoke
+                });
+                PlayerLoopHelper.Schedule(timing, new LuminTaskState(output, default, box, Shutdown), MoveNext);
+                return output;
             }
 
-            public static bool MoveNext(in LuminTaskState state)
+            private static void Shutdown(object state)
             {
-                var stateTuple = Unsafe.As<StateTuple<(LuminTask<T>, Action<T>)>>(state.State!);
-                var innerTask = stateTuple.Item.Item1;
-                var continuation = stateTuple.Item.Item2;
+                var box = (StateTuple<Chain<T>>)state;
+                ulong handle = box.Item.Handle;
+                box.Dispose();
+                Drain(handle);
+            }
 
+            private static bool MoveNext(in LuminTaskState state)
+            {
+                var box = (StateTuple<Chain<T>>)state.State!;
+                ref var input = ref box.Item;
                 try
                 {
-                    var status = CheckContinuationInput(innerTask._handle, state.Handle);
-                    if (status == LuminTaskStatus.Pending) return true;
-                    if (status == LuminTaskStatus.Succeeded)
+                    if (input._invoke != null)
                     {
-                        var result = innerTask.GetAwaiter().GetResult();
-                        continuation(result);
-                        LuminTaskSource.TrySetResult(state.Handle);
-                    }
-                }
-                catch (Exception ex)
-                {
-                    LuminTaskSource.TrySetException(state.Handle, ex);
-                }
-
-                stateTuple.Dispose();
-                return false;
-            }
-        }
-
-        private static class ContinueWithFuncPromise<T, TR>
-        {
-            private static readonly MoveNext MoveNextAction = MoveNext;
-
-            [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public static LuminTask<TR> Create(LuminTask<T> task, Func<T, TR> continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.Default)
-            {
-                var handle = LuminTaskResultBridge.Rent<TR>();
-                var stateTuple = StateTuple.Create((task, continuation));
-                var state = new LuminTaskState(handle, CancellationToken.None, stateTuple);
-
-                state.OnShutdown = static stateObject =>
-                {
-                    var box = (StateTuple<(LuminTask<T>, Func<T, TR>)>)stateObject;
-                    var input = box.Item.Item1._handle;
-                    box.Dispose();
-                    Drain(input);
-                };
-                PlayerLoopHelper.Schedule(loopTiming, state, MoveNextAction);
-                return new LuminTask<TR>(handle);
-            }
-
-            public static bool MoveNext(in LuminTaskState state)
-            {
-                var stateTuple = Unsafe.As<StateTuple<(LuminTask<T>, Func<T, TR>)>>(state.State!);
-                var innerTask = stateTuple.Item.Item1;
-                var continuation = stateTuple.Item.Item2;
-
-                try
-                {
-                    var status = CheckContinuationInput(innerTask._handle, state.Handle);
-                    if (status == LuminTaskStatus.Pending) return true;
-                    if (status == LuminTaskStatus.Succeeded)
-                    {
-                        var result = innerTask.GetAwaiter().GetResult();
-                        var continuationResult = continuation(result);
-                        LuminTaskResultBridge.TrySetResult(state.Handle, in continuationResult);
-                    }
-                }
-                catch (Exception ex)
-                {
-                    LuminTaskSource.TrySetException(state.Handle, ex);
-                }
-
-                stateTuple.Dispose();
-                return false;
-            }
-        }
-
-        private static class ContinueWithAsyncActionPromise<T>
-        {
-            [StructLayout(LayoutKind.Sequential)]
-            private struct StateData
-            {
-                public Func<T, LuminTask> Continuation;
-                public LuminTask ContinuationTask;
-                public bool WaitingForContinuation;
-            }
-
-            private static readonly MoveNext MoveNextAction = MoveNext;
-
-            [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public static LuminTask Create(LuminTask<T> task, Func<T, LuminTask> continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.Default)
-            {
-                var handle = LuminTask.RentSlot();
-                var stateData = new StateData
-                {
-                    Continuation = continuation,
-                    WaitingForContinuation = false
-                };
-                var stateTuple = StateTuple.Create((task, stateData));
-                var state = new LuminTaskState(handle, CancellationToken.None, stateTuple);
-
-                state.OnShutdown = static stateObject =>
-                {
-                    var box = (StateTuple<(LuminTask<T>, StateData)>)stateObject;
-                    var input = box.Item.Item2.WaitingForContinuation ? box.Item.Item2.ContinuationTask._handle : box.Item.Item1._handle;
-                    box.Dispose();
-                    Drain(input);
-                };
-                PlayerLoopHelper.Schedule(loopTiming, state, MoveNextAction);
-                return new LuminTask(handle);
-            }
-
-            public static bool MoveNext(in LuminTaskState state)
-            {
-                var stateTuple = Unsafe.As<StateTuple<(LuminTask<T>, StateData)>>(state.State!);
-                var innerTask = stateTuple.Item.Item1;
-                ref var data = ref stateTuple.Item.Item2;
-
-                try
-                {
-                    if (!data.WaitingForContinuation)
-                    {
-                        var status = CheckContinuationInput(innerTask._handle, state.Handle);
+                        var status = input.Handle == 0 ? LuminTaskStatus.Succeeded : LuminTaskSource.GetStatus(input.Handle);
                         if (status == LuminTaskStatus.Pending) return true;
-                        if (status != LuminTaskStatus.Succeeded)
+                        if (status == LuminTaskStatus.Succeeded)
                         {
-                            stateTuple.Dispose();
-                            return false;
+                            ulong child = input._invoke(in input, input._callback!, state.Handle);
+                            if (child == 0)
+                            {
+                                box.Dispose();
+                                return false;
+                            }
+                            input = new Chain<T> { Handle = child };
                         }
-                        var result = innerTask.GetAwaiter().GetResult();
-                        data.ContinuationTask = data.Continuation(result);
-                        data.WaitingForContinuation = true;
-                        stateTuple.Item.Item1 = default;
-                        data.Continuation = null!;
                     }
-                    if (!ForwardContinuation(data.ContinuationTask, state.Handle)) return true;
+
+                    // Forward a failed input or a child, including its original token or exception.
+                    if (!LuminTaskSource.ForwardIfCompleted(input.Handle, state.Handle)) return true;
                 }
                 catch (Exception ex) { LuminTaskSource.TrySetException(state.Handle, ex); }
-                stateTuple.Dispose();
-                return false;
-            }
-        }
-
-        private static class ContinueWithAsyncFuncPromise<T, TR>
-        {
-            [StructLayout(LayoutKind.Sequential)]
-            private struct StateData
-            {
-                public Func<T, LuminTask<TR>> Continuation;
-                public LuminTask<TR> ContinuationTask;
-                public bool WaitingForContinuation;
-            }
-
-            private static readonly MoveNext MoveNextAction = MoveNext;
-
-            [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public static LuminTask<TR> Create(LuminTask<T> task, Func<T, LuminTask<TR>> continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.Default)
-            {
-                var handle = LuminTaskResultBridge.Rent<TR>();
-                var stateData = new StateData
-                {
-                    Continuation = continuation,
-                    WaitingForContinuation = false
-                };
-                var stateTuple = StateTuple.Create((task, stateData));
-                var state = new LuminTaskState(handle, CancellationToken.None, stateTuple);
-
-                state.OnShutdown = static stateObject =>
-                {
-                    var box = (StateTuple<(LuminTask<T>, StateData)>)stateObject;
-                    var input = box.Item.Item2.WaitingForContinuation ? box.Item.Item2.ContinuationTask._handle : box.Item.Item1._handle;
-                    box.Dispose();
-                    Drain(input);
-                };
-                PlayerLoopHelper.Schedule(loopTiming, state, MoveNextAction);
-                return new LuminTask<TR>(handle);
-            }
-
-            public static bool MoveNext(in LuminTaskState state)
-            {
-                var stateTuple = Unsafe.As<StateTuple<(LuminTask<T>, StateData)>>(state.State!);
-                var innerTask = stateTuple.Item.Item1;
-                ref var data = ref stateTuple.Item.Item2;
-
-                try
-                {
-                    if (!data.WaitingForContinuation)
-                    {
-                        var status = CheckContinuationInput(innerTask._handle, state.Handle);
-                        if (status == LuminTaskStatus.Pending) return true;
-                        if (status != LuminTaskStatus.Succeeded)
-                        {
-                            stateTuple.Dispose();
-                            return false;
-                        }
-                        var result = innerTask.GetAwaiter().GetResult();
-                        data.ContinuationTask = data.Continuation(result);
-                        data.WaitingForContinuation = true;
-                        stateTuple.Item.Item1 = default;
-                        data.Continuation = null!;
-                    }
-                    if (!ForwardContinuation(data.ContinuationTask, state.Handle)) return true;
-                }
-                catch (Exception ex) { LuminTaskSource.TrySetException(state.Handle, ex); }
-                stateTuple.Dispose();
-                return false;
-            }
-        }
-
-        private static class ContinueWithActionPromise
-        {
-            private static readonly MoveNext MoveNextAction = MoveNext;
-
-            [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public static LuminTask Create(LuminTask task, Action continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.Default)
-            {
-                var handle = LuminTask.RentSlot();
-                var stateTuple = StateTuple.Create((task, continuation));
-                var state = new LuminTaskState(handle, CancellationToken.None, stateTuple);
-
-                state.OnShutdown = static stateObject =>
-                {
-                    var box = (StateTuple<(LuminTask, Action)>)stateObject;
-                    var input = box.Item.Item1._handle;
-                    box.Dispose();
-                    Drain(input);
-                };
-                PlayerLoopHelper.Schedule(loopTiming, state, MoveNextAction);
-                return new LuminTask(handle);
-            }
-
-            public static bool MoveNext(in LuminTaskState state)
-            {
-                var stateTuple = Unsafe.As<StateTuple<(LuminTask, Action)>>(state.State!);
-                var innerTask = stateTuple.Item.Item1;
-                var continuation = stateTuple.Item.Item2;
-
-                try
-                {
-                    var status = CheckContinuationInput(innerTask._handle, state.Handle);
-                    if (status == LuminTaskStatus.Pending) return true;
-                    if (status == LuminTaskStatus.Succeeded)
-                    {
-                        innerTask.GetAwaiter().GetResult();
-                        continuation();
-                        LuminTaskSource.TrySetResult(state.Handle);
-                    }
-                }
-                catch (Exception ex)
-                {
-                    LuminTaskSource.TrySetException(state.Handle, ex);
-                }
-
-                stateTuple.Dispose();
-                return false;
-            }
-        }
-
-        private static class ContinueWithFuncPromise<T>
-        {
-            private static readonly MoveNext MoveNextAction = MoveNext;
-
-            [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public static LuminTask<T> Create(LuminTask task, Func<T> continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.Default)
-            {
-                var handle = LuminTaskResultBridge.Rent<T>();
-                var stateTuple = StateTuple.Create((task, continuation));
-                var state = new LuminTaskState(handle, CancellationToken.None, stateTuple);
-
-                state.OnShutdown = static stateObject =>
-                {
-                    var box = (StateTuple<(LuminTask, Func<T>)>)stateObject;
-                    var input = box.Item.Item1._handle;
-                    box.Dispose();
-                    Drain(input);
-                };
-                PlayerLoopHelper.Schedule(loopTiming, state, MoveNextAction);
-                return new LuminTask<T>(handle);
-            }
-
-            public static bool MoveNext(in LuminTaskState state)
-            {
-                var stateTuple = Unsafe.As<StateTuple<(LuminTask, Func<T>)>>(state.State!);
-                var innerTask = stateTuple.Item.Item1;
-                var continuation = stateTuple.Item.Item2;
-
-                try
-                {
-                    var status = CheckContinuationInput(innerTask._handle, state.Handle);
-                    if (status == LuminTaskStatus.Pending) return true;
-                    if (status == LuminTaskStatus.Succeeded)
-                    {
-                        innerTask.GetAwaiter().GetResult();
-                        var result = continuation();
-                        LuminTaskResultBridge.TrySetResult(state.Handle, in result);
-                    }
-                }
-                catch (Exception ex)
-                {
-                    LuminTaskSource.TrySetException(state.Handle, ex);
-                }
-
-                stateTuple.Dispose();
-                return false;
-            }
-        }
-
-        private static class ContinueWithAsyncActionPromise
-        {
-            [StructLayout(LayoutKind.Sequential)]
-            private struct StateData
-            {
-                public Func<LuminTask> Continuation;
-                public LuminTask ContinuationTask;
-                public bool WaitingForContinuation;
-            }
-
-            private static readonly MoveNext MoveNextAction = MoveNext;
-
-            [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public static LuminTask Create(LuminTask task, Func<LuminTask> continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.Default)
-            {
-                var handle = LuminTask.RentSlot();
-                var stateData = new StateData
-                {
-                    Continuation = continuation,
-                    WaitingForContinuation = false
-                };
-                var stateTuple = StateTuple.Create((task, stateData));
-                var state = new LuminTaskState(handle, CancellationToken.None, stateTuple);
-
-                state.OnShutdown = static stateObject =>
-                {
-                    var box = (StateTuple<(LuminTask, StateData)>)stateObject;
-                    var input = box.Item.Item2.WaitingForContinuation ? box.Item.Item2.ContinuationTask._handle : box.Item.Item1._handle;
-                    box.Dispose();
-                    Drain(input);
-                };
-                PlayerLoopHelper.Schedule(loopTiming, state, MoveNextAction);
-                return new LuminTask(handle);
-            }
-
-            public static bool MoveNext(in LuminTaskState state)
-            {
-                var stateTuple = Unsafe.As<StateTuple<(LuminTask, StateData)>>(state.State!);
-                var innerTask = stateTuple.Item.Item1;
-                ref var data = ref stateTuple.Item.Item2;
-
-                try
-                {
-                    if (!data.WaitingForContinuation)
-                    {
-                        var status = CheckContinuationInput(innerTask._handle, state.Handle);
-                        if (status == LuminTaskStatus.Pending) return true;
-                        if (status != LuminTaskStatus.Succeeded)
-                        {
-                            stateTuple.Dispose();
-                            return false;
-                        }
-                        innerTask.GetAwaiter().GetResult();
-                        data.ContinuationTask = data.Continuation();
-                        data.WaitingForContinuation = true;
-                        stateTuple.Item.Item1 = default;
-                        data.Continuation = null!;
-                    }
-                    if (!ForwardContinuation(data.ContinuationTask, state.Handle)) return true;
-                }
-                catch (Exception ex) { LuminTaskSource.TrySetException(state.Handle, ex); }
-                stateTuple.Dispose();
-                return false;
-            }
-        }
-
-        private static class ContinueWithAsyncFuncPromise<T>
-        {
-            [StructLayout(LayoutKind.Sequential)]
-            private struct StateData
-            {
-                public Func<LuminTask<T>> Continuation;
-                public LuminTask<T> ContinuationTask;
-                public bool WaitingForContinuation;
-            }
-
-            private static readonly MoveNext MoveNextAction = MoveNext;
-
-            [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public static LuminTask<T> Create(LuminTask task, Func<LuminTask<T>> continuation, PlayerLoopTiming loopTiming = PlayerLoopTiming.Default)
-            {
-                var handle = LuminTaskResultBridge.Rent<T>();
-                var stateData = new StateData
-                {
-                    Continuation = continuation,
-                    WaitingForContinuation = false
-                };
-                var stateTuple = StateTuple.Create((task, stateData));
-                var state = new LuminTaskState(handle, CancellationToken.None, stateTuple);
-
-                state.OnShutdown = static stateObject =>
-                {
-                    var box = (StateTuple<(LuminTask, StateData)>)stateObject;
-                    var input = box.Item.Item2.WaitingForContinuation ? box.Item.Item2.ContinuationTask._handle : box.Item.Item1._handle;
-                    box.Dispose();
-                    Drain(input);
-                };
-                PlayerLoopHelper.Schedule(loopTiming, state, MoveNextAction);
-                return new LuminTask<T>(handle);
-            }
-
-            public static bool MoveNext(in LuminTaskState state)
-            {
-                var stateTuple = Unsafe.As<StateTuple<(LuminTask, StateData)>>(state.State!);
-                var innerTask = stateTuple.Item.Item1;
-                ref var data = ref stateTuple.Item.Item2;
-
-                try
-                {
-                    if (!data.WaitingForContinuation)
-                    {
-                        var status = CheckContinuationInput(innerTask._handle, state.Handle);
-                        if (status == LuminTaskStatus.Pending) return true;
-                        if (status != LuminTaskStatus.Succeeded)
-                        {
-                            stateTuple.Dispose();
-                            return false;
-                        }
-                        innerTask.GetAwaiter().GetResult();
-                        data.ContinuationTask = data.Continuation();
-                        data.WaitingForContinuation = true;
-                        stateTuple.Item.Item1 = default;
-                        data.Continuation = null!;
-                    }
-                    if (!ForwardContinuation(data.ContinuationTask, state.Handle)) return true;
-                }
-                catch (Exception ex) { LuminTaskSource.TrySetException(state.Handle, ex); }
-                stateTuple.Dispose();
+                box.Dispose();
                 return false;
             }
         }
