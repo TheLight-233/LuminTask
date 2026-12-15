@@ -22,7 +22,7 @@ public partial struct LuminTask : ICriticalNotifyCompletion
 {
     internal LuminTaskHandle _handle;
 
-    public readonly short Id => (short)(_handle.SlotRaw() - 1);
+    public readonly short Id => (short)((ushort)_handle - 1);
 
     [DebuggerHidden]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -39,14 +39,14 @@ public partial struct LuminTask : ICriticalNotifyCompletion
     {
         [DebuggerHidden]
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => _handle.IsNull() || LuminTaskSource.IsCompleted(_handle);
+        get => _handle == 0 || LuminTaskSource.IsCompleted(_handle);
     }
 
     [DebuggerHidden]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public readonly void GetResult()
     {
-        if (_handle.IsNull())
+        if (_handle == 0)
             return;
 
         LuminTaskSource.ConsumeVoid(_handle);
@@ -60,7 +60,7 @@ public partial struct LuminTask : ICriticalNotifyCompletion
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public readonly void SourceOnCompleted(Action<object> continuation, object state)
     {
-        if (_handle.IsNull())
+        if (_handle == 0)
         {
             continuation(state);
         }
@@ -79,13 +79,13 @@ public partial struct LuminTask : ICriticalNotifyCompletion
     {
         [DebuggerHidden]
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => _handle.IsNull() ? LuminTaskStatus.Succeeded : LuminTaskSource.GetStatus(_handle);
+        get => _handle == 0 ? LuminTaskStatus.Succeeded : LuminTaskSource.GetStatus(_handle);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static implicit operator ValueTask(in LuminTask self)
     {
-        if (self._handle.IsNull())
+        if (self._handle == 0)
         {
             return default;
         }
@@ -102,7 +102,7 @@ public partial struct LuminTask : ICriticalNotifyCompletion
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public readonly override string? ToString()
     {
-        return _handle.IsNull() ? "()" : "(" + LuminTaskSource.GetStatus(_handle) + ")";
+        return _handle == 0 ? "()" : "(" + LuminTaskSource.GetStatus(_handle) + ")";
     }
 
     // ----------------------------------------------------------------------------------
@@ -141,7 +141,7 @@ public partial struct LuminTask : ICriticalNotifyCompletion
         LuminTaskHandle handle = _handle;
 
         // A zero handle means the method never suspended: Task already hands out a completed task.
-        if (handle.IsNull())
+        if (handle == 0)
             return;
 
         LuminTaskSource.TrySetResult(handle);
@@ -155,7 +155,7 @@ public partial struct LuminTask : ICriticalNotifyCompletion
 
         // Faulted before the first suspension: there is no slot yet, so the exception gets a slot of
         // its own instead of an Exception field in the struct.
-        if (handle.IsNull())
+        if (handle == 0)
             handle = _handle = RentSlot();
 
         LuminTaskSource.TrySetException(handle, exception);
@@ -223,7 +223,7 @@ public partial struct LuminTask<T> : ICriticalNotifyCompletion
     // writes it with SetResult(T) so a method that never suspends carries its value inline.
     internal T? _result;
 
-    public readonly T? Result => _handle.IsNull()
+    public readonly T? Result => _handle == 0
         ? _result
         : throw new InvalidOperationException(
             "LuminTask<T>.Result is only valid for a synchronously-completed task (e.g. FromResult); " +
@@ -252,14 +252,14 @@ public partial struct LuminTask<T> : ICriticalNotifyCompletion
     {
         [DebuggerHidden]
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => _handle.IsNull() || LuminTaskSource.IsCompleted(_handle);
+        get => _handle == 0 || LuminTaskSource.IsCompleted(_handle);
     }
 
     [DebuggerHidden]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public readonly T GetResult()
     {
-        if (_handle.IsNull())
+        if (_handle == 0)
             return _result!;
 
         return LuminTaskResultBridge.Get<T>(_handle);
@@ -279,13 +279,13 @@ public partial struct LuminTask<T> : ICriticalNotifyCompletion
     {
         [DebuggerHidden]
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => _handle.IsNull() ? LuminTaskStatus.Succeeded : LuminTaskSource.GetStatus(_handle);
+        get => _handle == 0 ? LuminTaskStatus.Succeeded : LuminTaskSource.GetStatus(_handle);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static implicit operator LuminTask(LuminTask<T> self)
     {
-        if (self._handle.IsNull())
+        if (self._handle == 0)
         {
             return LuminTask.CompletedTask();
         }
@@ -308,7 +308,7 @@ public partial struct LuminTask<T> : ICriticalNotifyCompletion
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public readonly override string? ToString()
     {
-        return _handle.IsNull() ? _result?.ToString()
+        return _handle == 0 ? _result?.ToString()
             : "(" + LuminTaskSource.GetStatus(_handle) + ")";
     }
 
@@ -346,7 +346,7 @@ public partial struct LuminTask<T> : ICriticalNotifyCompletion
         LuminTaskHandle handle = _handle;
 
         // Synchronous completion: the result stays inline in the struct, no slot at all.
-        if (handle.IsNull())
+        if (handle == 0)
         {
             _result = result;
             return;
@@ -361,7 +361,7 @@ public partial struct LuminTask<T> : ICriticalNotifyCompletion
     {
         LuminTaskHandle handle = _handle;
 
-        if (handle.IsNull())
+        if (handle == 0)
             handle = _handle = LuminTask.RentSlot();
 
         LuminTaskSource.TrySetException(handle, exception);

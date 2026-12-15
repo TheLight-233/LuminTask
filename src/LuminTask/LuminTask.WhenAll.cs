@@ -58,7 +58,7 @@ public partial struct LuminTask
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static LuminTask<(T1, T2)> WhenAll<T1, T2>(in LuminTask<T1> task1, in LuminTask<T2> task2)
     {
-        if (task1.Status.IsCompletedSuccessfully() && task2.Status.IsCompletedSuccessfully())
+        if (task1.Status == LuminTaskStatus.Succeeded && task2.Status == LuminTaskStatus.Succeeded)
         {
             return new LuminTask<(T1, T2)>((task1.GetResult(), task2.GetResult()));
         }
@@ -70,7 +70,7 @@ public partial struct LuminTask
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static LuminTask<(T1, T2, T3)> WhenAll<T1, T2, T3>(in LuminTask<T1> task1, in LuminTask<T2> task2, in LuminTask<T3> task3)
     {
-        if (task1.Status.IsCompletedSuccessfully() && task2.Status.IsCompletedSuccessfully() && task3.Status.IsCompletedSuccessfully())
+        if (task1.Status == LuminTaskStatus.Succeeded && task2.Status == LuminTaskStatus.Succeeded && task3.Status == LuminTaskStatus.Succeeded)
         {
             return new LuminTask<(T1, T2, T3)>((task1.GetResult(), task2.GetResult(), task3.GetResult()));
         }
@@ -82,7 +82,7 @@ public partial struct LuminTask
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static LuminTask<(T1, T2, T3, T4)> WhenAll<T1, T2, T3, T4>(in LuminTask<T1> task1, in LuminTask<T2> task2, in LuminTask<T3> task3, in LuminTask<T4> task4)
     {
-        if (task1.Status.IsCompletedSuccessfully() && task2.Status.IsCompletedSuccessfully() && task3.Status.IsCompletedSuccessfully() && task4.Status.IsCompletedSuccessfully())
+        if (task1.Status == LuminTaskStatus.Succeeded && task2.Status == LuminTaskStatus.Succeeded && task3.Status == LuminTaskStatus.Succeeded && task4.Status == LuminTaskStatus.Succeeded)
         {
             return new LuminTask<(T1, T2, T3, T4)>((task1.GetResult(), task2.GetResult(), task3.GetResult(), task4.GetResult()));
         }
@@ -100,7 +100,7 @@ public partial struct LuminTask
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static LuminTask WhenAll(in LuminTask task1, in LuminTask task2)
     {
-        if (task1.Status.IsCompletedSuccessfully() && task2.Status.IsCompletedSuccessfully())
+        if (task1.Status == LuminTaskStatus.Succeeded && task2.Status == LuminTaskStatus.Succeeded)
         {
             task1.GetResult();
             task2.GetResult();
@@ -113,7 +113,7 @@ public partial struct LuminTask
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static LuminTask WhenAll(in LuminTask task1, in LuminTask task2, in LuminTask task3)
     {
-        if (task1.Status.IsCompletedSuccessfully() && task2.Status.IsCompletedSuccessfully() && task3.Status.IsCompletedSuccessfully())
+        if (task1.Status == LuminTaskStatus.Succeeded && task2.Status == LuminTaskStatus.Succeeded && task3.Status == LuminTaskStatus.Succeeded)
         {
             task1.GetResult();
             task2.GetResult();
@@ -127,7 +127,7 @@ public partial struct LuminTask
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static LuminTask WhenAll(in LuminTask task1, in LuminTask task2, in LuminTask task3, in LuminTask task4)
     {
-        if (task1.Status.IsCompletedSuccessfully() && task2.Status.IsCompletedSuccessfully() && task3.Status.IsCompletedSuccessfully() && task4.Status.IsCompletedSuccessfully())
+        if (task1.Status == LuminTaskStatus.Succeeded && task2.Status == LuminTaskStatus.Succeeded && task3.Status == LuminTaskStatus.Succeeded && task4.Status == LuminTaskStatus.Succeeded)
         {
             task1.GetResult();
             task2.GetResult();

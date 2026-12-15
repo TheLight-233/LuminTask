@@ -22,7 +22,7 @@ public static class LuminTaskValueTaskExtensions
         // operator alone instantiated ValueTaskSource<T> once per LuminTask<T> (152 closures in the
         // bench build). Keeping the conversion explicit pays that cost only at the call sites that
         // actually use it, while the ToValueTask capability stays available.
-        if (task._handle.IsNull())
+        if (task._handle == 0)
         {
             return new ValueTask<T>(task._result!);
         }

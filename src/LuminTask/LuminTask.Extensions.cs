@@ -22,7 +22,7 @@ namespace LuminThread
         {
             // Same wiring as the `in`-ref overload: kept explicit so IL2CPP does not instantiate
             // ValueTaskSource<T> for every closed LuminTask<T>.
-            if (task._handle.IsNull())
+            if (task._handle == 0)
             {
                 return new ValueTask<T>(task._result!);
             }
@@ -40,12 +40,12 @@ namespace LuminThread
         // ----------------------------------------------------------------------------------
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static short GetId<T>(this in LuminTask<T> task) => (short)(task._handle.SlotRaw() - 1);
+        public static short GetId<T>(this in LuminTask<T> task) => (short)((ushort)task._handle - 1);
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static void SourceOnCompleted<T>(this in LuminTask<T> task, Action<object> continuation, object state)
         {
-            if (task._handle.IsNull())
+            if (task._handle == 0)
             {
                 continuation(state);
             }
