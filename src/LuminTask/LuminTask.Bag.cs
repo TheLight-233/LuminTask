@@ -35,7 +35,8 @@ internal abstract class SlotObserver
 internal struct SlotBody
 {
     internal Inline16 Data;
-    internal object? ContinuationState, Payload;
+    // The continuation is detached before the outcome becomes visible.
+    internal object? StateOrResult;
     internal SlotProducer? ProducerState;
 }
 
@@ -62,7 +63,7 @@ internal readonly struct Slot
     internal ref object? ContinuationState
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => ref Body.ContinuationState;
+        get => ref Body.StateOrResult;
     }
 
     internal ref SlotProducer? ProducerState
@@ -83,10 +84,19 @@ internal readonly struct Slot
         column[_offset] = value;
     }
 
-    internal ref object? Payload
+    internal object? PendingValue
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => ref Body.Payload;
+        get => _page!.PendingValues?[_offset];
+    }
+
+    internal object? TakePendingValue()
+    {
+        var values = _page!.PendingValues;
+        if (values == null) return null;
+        var value = values[_offset];
+        if (value != null) values[_offset] = null;
+        return value;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -103,7 +113,7 @@ internal readonly struct Slot
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal object? TakePayload()
     {
-        ref var cell = ref Body.Payload;
+        ref var cell = ref Body.StateOrResult;
         var payload = cell;
         if (payload != null) cell = null;
         return payload;
@@ -128,7 +138,7 @@ internal static class SlotStore
     {
         private ControlColumn _control;
         private readonly SlotBody[] _bodies;
-        internal object?[]? Continuations;
+        internal object?[]? Continuations, PendingValues;
         internal int Count => _bodies.Length;
         // Low bits identify the first slot in this page. The high bits are the
         // last generation issued. A detached page leaves that watermark in its entry.
@@ -166,7 +176,7 @@ internal static class SlotStore
         }
 
         internal long ArrayBytes => PageSize * sizeof(long) + (long)_bodies.Length * Unsafe.SizeOf<SlotBody>() +
-            (long)IntPtr.Size * (Volatile.Read(ref Continuations)?.Length ?? 0);
+            (long)IntPtr.Size * ((Volatile.Read(ref Continuations)?.Length ?? 0) + (PendingValues?.Length ?? 0));
 
         internal Page(int number, long generation)
         {
@@ -269,71 +279,47 @@ internal static class SlotStore
     }
 
 #if NET8_0_OR_GREATER
+    // Most callers pass a constant null payload. Let the JIT drop both optional-column checks.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+#endif
     internal static ulong Rent(long flags, object? payload)
     {
-        ulong handle;
         _gate.Enter();
-        // Page allocation is the only operation here that can throw. Keep its
-        // cleanup outside the warmed path so the JIT need not spill live values.
-        var page = _available ?? AddPageOrUnlock();
-        handle = RentFromPage(page, flags, payload);
-        _gate.Exit();
-        LuminTaskLeakTracker.OnRent(handle);
-        return handle;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static ulong RentFromPage(Page page, long flags, object? payload)
-    {
+        // Allocate optional storage before claiming an offset. The warmed path
+        // has no exception handler and never invokes the idle cache under this gate.
+        var page = _available;
+        if (page == null || (payload != null && page.PendingValues == null)) page = PreparePageOrUnlock(payload);
         int offset = TakeFreeOffset(page);
-        var slot = page.GetSlot(offset);
         ulong first = page.BaseHandle += 1UL << 16;
         int used = ++page.Used;
         if (++_live > _peakLive) _peakLive = _live;
-        bool retired = first >= (ulong)LastGeneration << 16;
-        if (used == page.Count || retired)
-        {
-            _available = page.Next;
-            page.Next = null;
-            if (retired) _unavailable += page.Count - used;
-        }
-        // Return clears Payload. Inline results and timer state initialize
-        // their own bytes before publishing or scheduling the slot.
-        if (payload != null) slot.Payload = payload;
-        Volatile.Write(ref slot.Control, ((long)first & ~65535L) | LuminTaskSource.Active | flags);
-        return first + (uint)offset;
-    }
-
-#else
-    internal static ulong Rent(long flags, object? payload)
-    {
-        _gate.Enter();
-        var page = _available ?? AddPageOrUnlock();
-        int offset = TakeFreeOffset(page);
-        var slot = page.GetSlot(offset);
-        ulong first = page.BaseHandle += 1UL << 16;
-        page.Used++;
-        if (++_live > _peakLive) _peakLive = _live;
-        if (page.Used == page.Count || (first >> 16) == LastGeneration)
-        {
-            _available = page.Next;
-            page.Next = null;
-            if ((first >> 16) == LastGeneration) _unavailable += page.Count - page.Used;
-        }
-        // Return clears Payload. Inline results and timer state initialize
-        // their own bytes before publishing or scheduling the slot.
-        if (payload != null) slot.Payload = payload;
-        ulong handle = first + (uint)offset;
-        Volatile.Write(ref slot.Control, ((long)first & ~65535L) | LuminTaskSource.Active | flags);
+        if (used == page.Count || first >= (ulong)LastGeneration << 16) RemoveFullPage(page);
+        if (payload != null) page.PendingValues![offset] = payload;
+        Volatile.Write(ref page.GetControl(offset), ((long)first & ~65535L) | LuminTaskSource.Active | flags);
         _gate.Exit();
+        ulong handle = first + (uint)offset;
         LuminTaskLeakTracker.OnRent(handle);
         return handle;
     }
-#endif
 
-    private static Page AddPageOrUnlock()
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void RemoveFullPage(Page page)
     {
-        try { return AddPage(); }
+        _available = page.Next;
+        page.Next = null;
+        if (page.BaseHandle >= (ulong)LastGeneration << 16) _unavailable += page.Count - page.Used;
+    }
+
+    // Only pre-rented cells and managed predicate arguments need storage in
+    // addition to the pending continuation. Allocate before claiming the offset.
+    private static Page PreparePageOrUnlock(object? payload)
+    {
+        try
+        {
+            var page = _available ?? AddPage();
+            if (payload != null) page.PendingValues ??= new object?[page.Count];
+            return page;
+        }
         catch
         {
             _gate.Exit();

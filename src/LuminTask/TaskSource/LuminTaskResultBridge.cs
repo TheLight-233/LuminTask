@@ -24,8 +24,13 @@ internal static class LuminTaskResultBridge
     {
         long kind = Layout<T>.Kind;
         if (kind != LuminTaskSource.Cell) return SlotStore.Rent(kind, null);
-        var cell = StatePool<T>.Create(default!);
-        try { return SlotStore.Rent(kind, cell); }
+        return RentCell<T>(default!);
+    }
+
+    private static ulong RentCell<T>(in T value)
+    {
+        var cell = StatePool<T>.Create(in value);
+        try { return SlotStore.Rent(LuminTaskSource.Cell, cell); }
         catch { cell.Dispose(); throw; }
     }
 
@@ -105,24 +110,28 @@ internal static class LuminTaskResultBridge
         if (page == null) return false;
         var slot = page.GetSlot(i);
 #endif
-        try { Store(ref slot, ref control, in value); }
-        catch { Volatile.Write(ref slot.Control, control); throw; }
-        LuminTaskSource.Publish(ref slot, handle, control, LuminTaskStatus.Succeeded);
-        return true;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void Store<T>(ref Slot slot, ref long control, in T value)
-    {
         long kind = Layout<T>.Kind;
         long prepared = control & LuminTaskSource.KindMask;
-        if (prepared != kind && (prepared != 0 || kind == LuminTaskSource.Cell))
-            throw new InvalidOperationException("Result storage does not match T. Rent the source with Rent<T>.");
-        if (kind == LuminTaskSource.Reference) slot.Payload = value;
-        else if (kind == LuminTaskSource.Cell) ((StateTuple<T>)slot.Payload!).Item = value;
-        else Unsafe.CopyBlockUnaligned(ref Unsafe.As<Inline16, byte>(ref slot.Data),
-            ref Unsafe.As<T, byte>(ref Unsafe.AsRef(in value)), (uint)(kind >> LuminTaskSource.KindShift));
-        control |= kind;
+        object? outcome;
+        try
+        {
+            if (prepared != kind && (prepared != 0 || kind == LuminTaskSource.Cell))
+                throw new InvalidOperationException("Result storage does not match T. Rent the source with Rent<T>.");
+            if (kind == LuminTaskSource.Cell)
+            {
+                // Validate the exact type before detaching the cell. A rejected
+                // write must leave the source intact for its actual producer.
+                var cell = (StateTuple<T>?)slot.PendingValue
+                    ?? throw new InvalidOperationException("The source has no result cell.");
+                cell.Item = value;
+                outcome = cell;
+            }
+            else outcome = value;
+            slot.TakePendingValue();
+        }
+        catch { Volatile.Write(ref slot.Control, control); throw; }
+        LuminTaskSource.Publish(ref slot, handle, control | kind, LuminTaskStatus.Succeeded, outcome);
+        return true;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -168,11 +177,13 @@ internal static class LuminTaskResultBridge
 
     internal static ulong RentState<T>(in T value)
     {
-        ulong handle = Rent<T>();
+        long kind = Layout<T>.Kind;
+        if (kind == LuminTaskSource.Reference) return SlotStore.Rent(kind, value);
+        if (kind == LuminTaskSource.Cell) return RentCell(in value);
+        ulong handle = SlotStore.Rent(kind, null);
         var page = SlotStore.Find(handle, out int i)!;
-        var slot = page.GetSlot(i);
-        long control = slot.Control;
-        Store(ref slot, ref control, in value);
+        Unsafe.CopyBlockUnaligned(ref Unsafe.As<Inline16, byte>(ref page.GetBody(i).Data),
+            ref Unsafe.As<T, byte>(ref Unsafe.AsRef(in value)), (uint)(kind >> LuminTaskSource.KindShift));
         return handle;
     }
 
@@ -186,7 +197,7 @@ internal static class LuminTaskResultBridge
         if (page == null) { value = default!; return false; }
         var slot = page.GetSlot(i);
 #endif
-        try { value = Read<T>(control, ref slot.Data, slot.Payload, false); return true; }
+        try { value = Read<T>(control, ref slot.Data, slot.PendingValue, false); return true; }
         finally { Volatile.Write(ref slot.Control, control); }
     }
 }

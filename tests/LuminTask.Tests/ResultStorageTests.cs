@@ -11,6 +11,7 @@ public static class ResultStorageTests
     {
         await runner.Run("inline and typed managed results round-trip", ResultLayoutBoundary);
         await runner.Run("mixed result kinds survive item reuse", MixedResults);
+        await runner.Run("rejected writes preserve the pending cell and observer", RejectedCellWrite);
         await runner.Run("suspended results survive cross-thread completion", CrossThreadResults);
         await runner.Run("loop state shares managed result storage", LoopState);
         await runner.Run("cancellation registration can race completion", CancellationRegistrationRace);
@@ -70,6 +71,22 @@ public static class ResultStorageTests
     }
 
     private static async LuminTask<T> AwaitResult<T>(LuminTask<T> task) => await task;
+
+    private static void RejectedCellWrite()
+    {
+        var input = LuminTaskSource.Create<WithReference>(out var handle);
+        var output = AwaitResult(input);
+        try
+        {
+            LuminTaskSource.SetResult(handle, new SeventeenBytes(1, 2, 3));
+            Assert.Fail("mismatched cell write succeeded");
+        }
+        catch (InvalidCastException) { }
+        Assert.False(output.IsCompleted);
+        var expected = new WithReference("retained", 17);
+        Assert.True(LuminTaskSource.SetResult(handle, expected));
+        Assert.Equal(expected, output.GetResult());
+    }
 
     private static void MixedResults()
     {
@@ -134,6 +151,10 @@ public static class ResultStorageTests
 
     private static async LuminTask LoopState()
     {
+        using var userBox = StateTuple.Create(9);
+        await LuminTask.WaitUntil(userBox, static box => box.Item == 9);
+        Assert.Equal(9, userBox.Item);
+        await LuminTask.WaitUntil<object?>(null, static item => item == null);
         await LuminTask.WaitUntil(0, static value => { Assert.Equal(0, value); return true; });
         await LuminTask.WaitWhile(long.MinValue, static value => { Assert.Equal(long.MinValue, value); return false; });
         await LuminTask.WaitUntil(new NineBytes(-123, 0xEF), static value =>

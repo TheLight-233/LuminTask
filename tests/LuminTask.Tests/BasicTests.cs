@@ -34,14 +34,23 @@ public static class BasicTests
         LuminTaskSource.SetResult(handle);
         task.GetResult();
         var taken = result.GetResult();
+        var cell = LuminTaskSource.Create<(object, int)>(out var cellHandle);
+        var withCell = LuminTaskSource.GetStorageStatistics();
+        object? cellState = null;
+        var marker = new object();
+        cell.SourceOnCompleted(state => cellState = state, marker);
+        LuminTaskSource.SetResult(cellHandle, (value, 33));
+        Assert.Equal((value, 33), cell.GetResult());
+        Assert.True(ReferenceEquals(marker, cellState));
         LuminTaskSource.Trim();
 
         Assert.True(ReferenceEquals(value, observed));
         Assert.True(ReferenceEquals(value, taken));
         Assert.Equal(32, hot.BackedSlots);
-        Assert.Equal((long)hot.BackedSlots * (24 + 3 * IntPtr.Size), hot.SlotArrayBytes);
+        Assert.Equal((long)hot.BackedSlots * (24 + 2 * IntPtr.Size), hot.SlotArrayBytes);
         Assert.Equal(hot.SlotArrayBytes, withPayload.SlotArrayBytes);
         Assert.Equal((long)hot.BackedSlots * IntPtr.Size, withContinuation.SlotArrayBytes - withPayload.SlotArrayBytes);
+        Assert.Equal((long)hot.BackedSlots * IntPtr.Size, withCell.SlotArrayBytes - withContinuation.SlotArrayBytes);
         Assert.Equal(0L, LuminTaskSource.GetStorageStatistics().SlotArrayBytes);
     }
 

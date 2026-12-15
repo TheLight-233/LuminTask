@@ -381,20 +381,34 @@ public static partial class LuminTaskSource
         if (page == null) return false;
         var slot = page.GetSlot(i);
 #endif
-        var discarded = (control & KindMask) == Cell ? (IPooledResult?)slot.Payload : null;
-        slot.Payload = outcome;
-        Publish(ref slot, handle, control & ~KindMask, status, discarded);
+        var discarded = ReleasePendingValue(ref slot, control & KindMask);
+        Publish(ref slot, handle, control & ~KindMask, status, outcome, discarded);
         return true;
     }
 
-    internal static void Publish(ref Slot slot, ulong handle, long control, LuminTaskStatus status, IPooledResult? discarded = null)
+    private static IPooledResult? ReleasePendingValue(ref Slot slot, long kind)
+    {
+        if (kind < Reference) return null;
+        var value = slot.TakePendingValue();
+        // A predicate argument can itself be a user-owned pooled object.
+        return kind == Cell ? (IPooledResult?)value : null;
+    }
+
+#if NET8_0_OR_GREATER
+    // Inline successes need neither a result reference store nor a discarded cell.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+#endif
+    internal static void Publish(ref Slot slot, ulong handle, long control, LuminTaskStatus status,
+        object? outcome = null, IPooledResult? discarded = null)
     {
         var continuation = (control & DelegateRegistration) == DelegateRegistration ? slot.TakeContinuation() : null;
         ref var body = ref slot.Body;
-        var state = body.ContinuationState;
+        var state = body.StateOrResult;
         var producer = body.ProducerState;
         // IL2CPP emits a GC write barrier even for a null assignment.
-        if (state != null) body.ContinuationState = null;
+        // A constant null store also avoids a checked write barrier on CoreCLR.
+        if (outcome != null) body.StateOrResult = outcome;
+        else if (state != null) body.StateOrResult = null;
         if (producer != null) body.ProducerState = null;
         Volatile.Write(ref slot.Control, control | (long)status);
 #if LUMINTASK_FUZZ_COVERAGE
@@ -459,7 +473,7 @@ public static partial class LuminTaskSource
         var target = to.GetSlot(j);
 #endif
         long prepared = targetControl & KindMask;
-        var discarded = prepared == Cell ? (IPooledResult?)target.Payload : null;
+        IPooledResult? discarded;
         if (status == LuminTaskStatus.Succeeded && prepared != kind)
         {
             if (prepared != 0)
@@ -470,13 +484,13 @@ public static partial class LuminTaskSource
                 return true;
             }
             // A void view of a typed task discards even a reference-containing result.
-            if (kind == Cell) discarded = (IPooledResult?)payload;
+            discarded = kind == Cell ? (IPooledResult?)payload : null;
             payload = null;
             kind = 0;
         }
-        target.Payload = payload;
+        else discarded = ReleasePendingValue(ref target, prepared);
         target.Data = data;
-        Publish(ref target, output, (targetControl & ~KindMask) | kind, status, discarded);
+        Publish(ref target, output, (targetControl & ~KindMask) | kind, status, payload, discarded);
         return true;
     }
 
