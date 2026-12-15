@@ -514,12 +514,12 @@ public static partial class LuminTaskSource
     {
 #if NET8_0_OR_GREATER
         var slot = EnterPending(handle, out long control);
-        if (slot.IsNull) { binding.Registration.Release(); return; }
+        if (slot.IsNull) { binding.Published(); return; }
         slot.ProducerState = binding;
         Volatile.Write(ref slot.Control, control);
 #else
         var page = EnterPending(handle, out int i, out long control);
-        if (page == null) { binding.Registration.Release(); return; }
+        if (page == null) { binding.Published(); return; }
         var slot = page.GetSlot(i);
         slot.ProducerState = binding;
         Volatile.Write(ref slot.Control, control);

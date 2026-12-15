@@ -94,6 +94,7 @@ public static class BasicTests
         await r.Run("Forget surfaces exceptions through the handler", ForgetExceptionHandler);
         await r.Run("ContinueWith chains a continuation", ContinueWithChains);
         await r.Run("continuations transfer child handles and release inputs", ContinuationOwnership);
+        await r.Run("immediate cancellation bindings release and isolate reused slots", CancellationBindings);
         await r.Run("uncaptured token registration observes canceling context", CancellationContext);
         await r.Run("Timeout aborts a hanging task", TimeoutAborts);
         await r.Run("Timeout passes through a pending inner value", TimeoutPassesThroughPendingValues);
@@ -734,6 +735,59 @@ public static class BasicTests
         try { abandoned.GetResult(); Assert.Fail("expected shutdown cancellation"); }
         catch (OperationCanceledException) { }
         Assert.True(LuminTaskSource.SetResult(child, "late"));
+        Assert.Equal(live, LuminTaskBag.GetLiveCount());
+    }
+
+    private static void CancellationBindings()
+    {
+        int live = LuminTaskBag.GetLiveCount();
+        const PlayerLoopTiming timing = PlayerLoopTiming.PreUpdate;
+        using var loop = new ManagedPlayerLoop();
+        PlayerLoopHelper.SetStrategy(timing, loop);
+        using var warm = new CancellationTokenSource();
+        void Tick()
+        {
+            var next = LuminTask.Yield(timing, warm.Token, cancelImmediately: true);
+            loop.RunCore();
+            next.GetResult();
+        }
+
+        for (int i = 0; i < 128; i++) Tick();
+#if !DEBUG
+        long mark = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 4096; i++) Tick();
+        Assert.Equal(0L, GC.GetAllocatedBytesForCurrentThread() - mark);
+#endif
+        for (int i = 0; i < 256; i++)
+        {
+            using var first = new CancellationTokenSource();
+            var old = LuminTask.Yield(timing, first.Token, cancelImmediately: true);
+            var cancel = Task.Run(() => first.Cancel());
+            loop.RunCore();
+            try { old.GetResult(); }
+            catch (OperationCanceledException e) { Assert.Equal(first.Token, e.CancellationToken); }
+            var current = LuminTask.Yield(timing, warm.Token, cancelImmediately: true);
+            cancel.GetAwaiter().GetResult();
+            Assert.False(current.IsCompleted);
+            loop.RunCore();
+            current.GetResult();
+        }
+
+        using var nested = new CancellationTokenSource();
+        var wait = LuminTask.WaitUntilCanceled(nested.Token, timing, completeImmediately: true);
+        LuminTask child = default;
+        wait.OnCompleted(() => child = LuminTask.Never(warm.Token));
+        nested.Cancel();
+        wait.GetResult();
+        loop.RunCore();
+        Assert.False(child.IsCompleted);
+        warm.Cancel();
+        try { child.GetResult(); Assert.Fail("Expected cancellation"); }
+        catch (OperationCanceledException e) { Assert.Equal(warm.Token, e.CancellationToken); }
+        var synchronous = LuminTask.WaitUntil(static () => true, timing, warm.Token, cancelImmediately: true);
+        try { synchronous.GetResult(); Assert.Fail("Expected synchronous cancellation"); }
+        catch (OperationCanceledException e) { Assert.Equal(warm.Token, e.CancellationToken); }
+        loop.RunCore();
         Assert.Equal(live, LuminTaskBag.GetLiveCount());
     }
 

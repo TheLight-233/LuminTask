@@ -82,17 +82,21 @@ public partial struct LuminTask
 
     private static void AttachCancellation(LuminTaskHandle handle, CancellationToken cancellationToken, Action<object> callback)
     {
-        var binding = new CancellationCallbackState(handle, cancellationToken);
+        CancellationCallbackState? binding = null;
         try
         {
+            binding = CancellationCallbackState.Rent(handle, cancellationToken);
             binding.Registration = cancellationToken.RegisterWithoutCaptureExecutionContext(callback, binding);
-            LuminTaskSource.AttachRegistration(handle, binding);
         }
         catch
         {
+            binding?.Published();
             LuminTaskSource.AbandonUnpublished(handle);
             throw;
         }
+        // The callback may already have published synchronously. AttachRegistration
+        // transfers the box to the producer slot or releases it if the slot is terminal.
+        LuminTaskSource.AttachRegistration(handle, binding);
     }
 
     [DebuggerHidden]
@@ -107,9 +111,6 @@ public partial struct LuminTask
         }
         else if (cancellationToken.CanBeCanceled)
         {
-            // A never-completing task can only learn about cancellation from the outside, and the callback
-            // needs to find its slot. Never is not a hot path, so the single boxed state is accepted
-            // instead of adding a pooled per-slot state object.
             AttachCancellation(handle, cancellationToken);
         }
 
@@ -170,34 +171,44 @@ public partial struct LuminTask<T>
     public static LuminTask<T> FromResult(T result) => new(result);
 }
 
-// Carries a handle into a CancellationToken callback. Only the Never factories and the
-// cancelImmediately options of the loop-driven sources need it, so the allocation is confined to
-// a cold path. The same box serves both outcomes: cancel the task, or complete it successfully
-// (WaitUntilCanceled).
-internal sealed class CancellationCallbackState : SlotProducer
+// Registration owns the state until it is detached. Both callbacks copy their
+// arguments before publication, which may reentrantly return and reuse this box.
+internal sealed class CancellationCallbackState : SlotProducer, ILuminCacheNode
 {
+    private static readonly nint PoolKey = typeof(CancellationCallbackState).TypeHandle.Value;
+    public ILuminCacheNode? CacheNext { get; set; }
+
     internal static readonly Action<object> Callback = static state =>
     {
         var box = (CancellationCallbackState)state;
-        LuminTaskSource.TrySetCanceled(box.Handle, box.CancellationToken);
+        LuminTaskSource.TrySetCanceled(box._handle, box._token);
     };
 
     internal static readonly Action<object> CompleteCallback = static state =>
     {
         var box = (CancellationCallbackState)state;
-        LuminTaskSource.TrySetResult(box.Handle);
+        LuminTaskSource.TrySetResult(box._handle);
     };
 
     internal CancellationTokenRegistration Registration;
-    internal readonly LuminTaskHandle Handle;
-    internal readonly CancellationToken CancellationToken;
+    private LuminTaskHandle _handle;
+    private CancellationToken _token;
 
-    internal override void Published() => Registration.Release();
-
-    internal CancellationCallbackState(LuminTaskHandle handle, CancellationToken cancellationToken)
+    internal override void Published()
     {
-        Handle = handle;
-        CancellationToken = cancellationToken;
+        Registration.Release();
+        _handle = 0;
+        _token = default;
+        LuminTaskIdleCache.Return(this, 64, PoolKey);
+    }
+
+    internal static CancellationCallbackState Rent(ulong handle, CancellationToken token)
+    {
+        var box = (CancellationCallbackState?)LuminTaskIdleCache.Take(PoolKey)
+            ?? new CancellationCallbackState();
+        box._handle = handle;
+        box._token = token;
+        return box;
     }
 }
 
