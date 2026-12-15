@@ -43,6 +43,10 @@ public static class CancellationTokenExtensions
 
     public static CancellationTokenRegistration RegisterWithoutCaptureExecutionContext(this CancellationToken cancellationToken, Action callback)
     {
+#if NET8_0_OR_GREATER
+        if (callback == null) throw new ArgumentNullException(nameof(callback));
+        return cancellationToken.UnsafeRegister(static state => ((Action)state!)(), callback);
+#else
         var restoreFlow = false;
         if (!ExecutionContext.IsFlowSuppressed())
         {
@@ -61,10 +65,14 @@ public static class CancellationTokenExtensions
                 ExecutionContext.RestoreFlow();
             }
         }
+#endif
     }
 
     public static CancellationTokenRegistration RegisterWithoutCaptureExecutionContext(this CancellationToken cancellationToken, Action<object> callback, object state)
     {
+#if NET8_0_OR_GREATER
+        return cancellationToken.UnsafeRegister(callback!, state);
+#else
         var restoreFlow = false;
         if (!ExecutionContext.IsFlowSuppressed())
         {
@@ -83,6 +91,7 @@ public static class CancellationTokenExtensions
                 ExecutionContext.RestoreFlow();
             }
         }
+#endif
     }
 
     public static CancellationTokenRegistration AddTo(this IDisposable disposable, CancellationToken cancellationToken)

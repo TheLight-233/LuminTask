@@ -94,6 +94,7 @@ public static class BasicTests
         await r.Run("Forget surfaces exceptions through the handler", ForgetExceptionHandler);
         await r.Run("ContinueWith chains a continuation", ContinueWithChains);
         await r.Run("continuations transfer child handles and release inputs", ContinuationOwnership);
+        await r.Run("uncaptured token registration observes canceling context", CancellationContext);
         await r.Run("Timeout aborts a hanging task", TimeoutAborts);
         await r.Run("Timeout passes through a pending inner value", TimeoutPassesThroughPendingValues);
         await r.Run("WaitUntil and WaitUntilCanceled complete", WaitUntilCompletes);
@@ -734,6 +735,32 @@ public static class BasicTests
         catch (OperationCanceledException) { }
         Assert.True(LuminTaskSource.SetResult(child, "late"));
         Assert.Equal(live, LuminTaskBag.GetLiveCount());
+    }
+
+    private static void CancellationContext()
+    {
+        using var source = new CancellationTokenSource();
+        var local = new AsyncLocal<int> { Value = 1 };
+        int simple = 0, stateful = 0;
+        using var first = source.Token.RegisterWithoutCaptureExecutionContext(() => simple = local.Value);
+        using var second = source.Token.RegisterWithoutCaptureExecutionContext(s => stateful = ((AsyncLocal<int>)s).Value, local);
+        local.Value = 2;
+        source.Cancel();
+        Assert.Equal(2, simple);
+        Assert.Equal(2, stateful);
+#if !DEBUG
+        using var warm = new CancellationTokenSource();
+        void Register()
+        {
+            using var a = warm.Token.RegisterWithoutCaptureExecutionContext(static () => { });
+            using var b = warm.Token.RegisterWithoutCaptureExecutionContext(static _ => { }, local);
+        }
+        for (int i = 0; i < 256; i++) Register();
+        long mark = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 4096; i++) Register();
+        Assert.Equal(0L, GC.GetAllocatedBytesForCurrentThread() - mark);
+#endif
+        local.Value = 0;
     }
 
     private static async LuminTask ContinueWithChains()
