@@ -21,8 +21,8 @@ All managed workflows use the .NET 11 SDK and execute .NET 11. The NuGet package
 Use the .NET 11 SDK and PowerShell 7.
 
 ```powershell
-./eng/release.ps1 -Version 2.0.0-rc.1 -Output artifacts/rc.1 -Trimmed -NativeAot
-./eng/test-unity.ps1 -UnityEditor $editor -Archive artifacts/rc.1/packages/LuminTask.Unity.2.0.0-rc.1.zip
+./eng/release.ps1 -Version 2.0.0-rc.2 -Output artifacts/rc.2 -Trimmed -NativeAot
+./eng/test-unity.ps1 -UnityEditor $editor -Archive artifacts/rc.2/packages/LuminTask.Unity.2.0.0-rc.2.zip
 ```
 
 The script checks the public APIs across package targets and matches each runtime PDB to its DLL and commit-pinned Source Link map. The isolated consumer restores `LuminTask`, verifies that the .NET 11 assets were selected, executes the runtime, and exercises the analyzer and installed CodeFix provider. The trim and NativeAOT flags publish and execute the consumer and record executable and output directory sizes. Hosted native jobs download the same candidate and verify its checksums before executing it.
