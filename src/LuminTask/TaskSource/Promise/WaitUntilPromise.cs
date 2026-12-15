@@ -1,13 +1,12 @@
 using System;
-using LuminThread.Interface;
 
 namespace LuminThread.TaskSource.Promise;
 
 // Waits until the condition holds. Stateless version: the predicate lives in LuminTaskState.State.
 internal static class WaitUntilPromise
 {
-    internal static readonly MoveNext Until = static (in LuminTaskState state) => Poll(in state, false);
-    internal static readonly MoveNext While = static (in LuminTaskState state) => Poll(in state, true);
+    internal static bool Until(in LuminTaskState state) => Poll(in state, false);
+    internal static bool While(in LuminTaskState state) => Poll(in state, true);
 
     private static bool Poll(in LuminTaskState state, bool waitWhile)
     {
@@ -39,8 +38,8 @@ internal static class WaitUntilPromise
 // normal result layout and stays visible to the GC across frames.
 internal static class WaitUntilPromise<TState>
 {
-    internal static readonly MoveNext Until = static (in LuminTaskState state) => Poll(in state, false);
-    internal static readonly MoveNext While = static (in LuminTaskState state) => Poll(in state, true);
+    internal static bool Until(in LuminTaskState state) => Poll(in state, false);
+    internal static bool While(in LuminTaskState state) => Poll(in state, true);
 
     private static bool Poll(in LuminTaskState state, bool waitWhile)
     {
