@@ -24,7 +24,34 @@ public class ManagedPlayerLoop : IPlayLoopStrategy
 
     private class Buffers
     {
-        internal Ring<Action> Continuations;
+        internal Action?[]? Continuations;
+        internal int Head, ContinuationCount;
+
+        internal void ResizeContinuations(int size)
+        {
+            var items = size == 0 ? null : new Action?[size];
+            if (ContinuationCount != 0)
+            {
+                int first = Math.Min(ContinuationCount, Continuations!.Length - Head);
+                Array.Copy(Continuations, Head, items!, 0, first);
+                if (first < ContinuationCount)
+                    Array.Copy(Continuations, 0, items!, first, ContinuationCount - first);
+            }
+            Head = 0;
+            Continuations = items;
+        }
+
+        internal Action TakeContinuation()
+        {
+            var items = Continuations!;
+            int index = Head;
+            var action = items[index]!;
+            items[index] = null;
+            Head = (index + 1) & (items.Length - 1);
+            ContinuationCount--;
+            return action;
+        }
+
         internal (LuminTaskState State, MoveNext Step)[]? Active;
         // The prefix belongs to the current pass. New admissions append after it.
         // Count includes the tail and any holes until the pass finishes.
@@ -91,60 +118,6 @@ public class ManagedPlayerLoop : IPlayLoopStrategy
         return checked(size + 1);
     }
 
-    private struct Ring<T>
-    {
-        private T[]? _items;
-        private int _head;
-        internal int Count;
-        internal long Bytes => (long)(_items?.Length ?? 0) * Unsafe.SizeOf<T>();
-
-        internal void Trim()
-        {
-            int count = Count;
-            if (count == 0) { this = default; return; }
-            int size = CapacityFor(count);
-            if (_items != null && size < _items.Length) Resize(size);
-        }
-
-        private void Resize(int size)
-        {
-            var items = new T[size];
-            if (Count != 0)
-            {
-                int first = Math.Min(Count, _items!.Length - _head);
-                Array.Copy(_items, _head, items, 0, first);
-                Array.Copy(_items, 0, items, first, Count - first);
-            }
-            _head = 0;
-            _items = items;
-        }
-
-        internal void Put(T item)
-        {
-            int count = Count;
-            var items = _items;
-            if (count >= (items?.Length ?? 0))
-            {
-                Resize(CapacityFor(count + 1));
-                items = _items;
-            }
-            items![(_head + count) & (items.Length - 1)] = item;
-            Count = count + 1;
-        }
-
-        internal T Take()
-        {
-            var items = _items!;
-            int index = _head;
-            ref var head = ref items[index];
-            T item = head;
-            head = default!;
-            _head = (index + 1) & (items.Length - 1);
-            Count--;
-            return item;
-        }
-    }
-
     public void AddAction(LuminTaskState state, MoveNext moveNext)
     {
         if (moveNext == null) throw new ArgumentNullException(nameof(moveNext));
@@ -177,7 +150,7 @@ public class ManagedPlayerLoop : IPlayLoopStrategy
         {
             if (_closed) throw new ObjectDisposedException(nameof(ManagedPlayerLoop));
             var driver = (TimerBuffers)(_buffers ??= new TimerBuffers());
-            if (_running || driver.Count != driver.ActiveCount || driver.Continuations.Count != 0 ||
+            if (_running || driver.Count != driver.ActiveCount || driver.ContinuationCount != 0 ||
                 (driver.Count != 0 && driver.WakeAt == 0)) return false;
 
             if (driver.Count >= (driver.Active?.Length ?? 0))
@@ -206,7 +179,12 @@ public class ManagedPlayerLoop : IPlayLoopStrategy
         try
         {
             var buffers = Start();
-            buffers.Continuations.Put(action);
+            int count = buffers.ContinuationCount;
+            if (count >= (buffers.Continuations?.Length ?? 0))
+                buffers.ResizeContinuations(CapacityFor(count + 1));
+            var items = buffers.Continuations!;
+            items[(buffers.Head + count) & (items.Length - 1)] = action;
+            buffers.ContinuationCount = count + 1;
         }
         finally { _gate.Exit(); }
     }
@@ -226,7 +204,7 @@ public class ManagedPlayerLoop : IPlayLoopStrategy
                 return buffers;
             }
 #endif
-            if (buffers.Count != 0 || buffers.Continuations.Count != 0) return buffers;
+            if (buffers.Count != 0 || buffers.ContinuationCount != 0) return buffers;
             EnsureTimer(driver).Change(0, 1);
         }
         return buffers;
@@ -249,13 +227,13 @@ public class ManagedPlayerLoop : IPlayLoopStrategy
             try
             {
                 if (_running || _closed || !ReferenceEquals(buffers, _buffers)) return;
-                if (buffers.Count == 0 && buffers.Continuations.Count == 0)
+                if (buffers.Count == 0 && buffers.ContinuationCount == 0)
                 {
                     if (_timerDriven) ((TimerBuffers)buffers).Timer?.Change(Timeout.Infinite, Timeout.Infinite);
                     return;
                 }
                 _running = started = true;
-                continuationCount = _timerDriven ? 0 : buffers.Continuations.Count;
+                continuationCount = _timerDriven ? 0 : buffers.ContinuationCount;
                 if (continuationCount == 0) active = BeginActive(buffers, out count);
             }
             finally { _gate.Exit(); }
@@ -276,7 +254,7 @@ public class ManagedPlayerLoop : IPlayLoopStrategy
                 _gate.Enter();
                 try
                 {
-                    continuationCount = _closed ? 0 : Math.Min(1000, buffers.Continuations.Count);
+                    continuationCount = _closed ? 0 : Math.Min(1000, buffers.ContinuationCount);
                 }
                 finally { _gate.Exit(); }
                 RunContinuations(buffers, continuationCount);
@@ -293,10 +271,10 @@ public class ManagedPlayerLoop : IPlayLoopStrategy
                     if (_timerDriven && !_closed)
                     {
                         var driver = (TimerBuffers)buffers;
-                        if (buffers.Count == 0 && buffers.Continuations.Count == 0)
+                        if (buffers.Count == 0 && buffers.ContinuationCount == 0)
                             driver.Timer?.Change(Timeout.Infinite, Timeout.Infinite);
 #if NET8_0_OR_GREATER
-                        else if (nextDeadline != 0 && buffers.Count == buffers.ActiveCount && buffers.Continuations.Count == 0)
+                        else if (nextDeadline != 0 && buffers.Count == buffers.ActiveCount && buffers.ContinuationCount == 0)
                         {
                             driver.Park(nextDeadline);
                         }
@@ -437,7 +415,7 @@ public class ManagedPlayerLoop : IPlayLoopStrategy
             try
             {
                 if (_closed) return;
-                action = buffers.Continuations.Take();
+                action = buffers.TakeContinuation();
             }
             finally { _gate.Exit(); }
             Invoke(action);
@@ -457,7 +435,7 @@ public class ManagedPlayerLoop : IPlayLoopStrategy
             _gate.Enter();
             try
             {
-                return _buffers == null ? 0 : _buffers.Continuations.Bytes
+                return _buffers == null ? 0 : (long)(_buffers.Continuations?.Length ?? 0) * IntPtr.Size
                     + (long)(_buffers.Active?.Length ?? 0) * Unsafe.SizeOf<(LuminTaskState, MoveNext)>();
             }
             finally { _gate.Exit(); }
@@ -476,7 +454,7 @@ public class ManagedPlayerLoop : IPlayLoopStrategy
                 parked.TrimParked();
             }
 #endif
-            if (!_running && _buffers.Count == 0 && _buffers.Continuations.Count == 0)
+            if (!_running && _buffers.Count == 0 && _buffers.ContinuationCount == 0)
             {
                 if (_buffers is TimerBuffers driver) driver.Timer?.Dispose();
                 _buffers = null;
@@ -485,7 +463,9 @@ public class ManagedPlayerLoop : IPlayLoopStrategy
             int needed = _buffers.Count;
             int size = needed == 0 ? 0 : CapacityFor(needed);
             if (size < (_buffers.Active?.Length ?? 0)) _buffers.ResizeActive(size);
-            _buffers.Continuations.Trim();
+            int queued = _buffers.ContinuationCount;
+            int capacity = queued == 0 ? 0 : CapacityFor(queued);
+            if (capacity < (_buffers.Continuations?.Length ?? 0)) _buffers.ResizeContinuations(capacity);
         }
         finally { _gate.Exit(); }
     }
@@ -525,7 +505,7 @@ public class ManagedPlayerLoop : IPlayLoopStrategy
             DrainActive(active, cursor, buffers.ActiveCount);
             if (cursor != 0) DrainActive(active, 0, cursor - 1);
         }
-        while (buffers.Continuations.Count != 0) Invoke(buffers.Continuations.Take());
+        while (buffers.ContinuationCount != 0) Invoke(buffers.TakeContinuation());
     }
 
     private static void DrainActive((LuminTaskState State, MoveNext Step)[] active, int start, int end)

@@ -24,6 +24,7 @@ internal static class RuntimeV2Tests
         await runner.Run("the shared cache makes room for reused objects under pressure", CacheUnderPressure);
         await runner.Run("trimming idle runners releases a collectible assembly context", CollectibleRunners);
         await runner.Run("scheduler trimming releases empty rings and preserves in-flight work", TrimScheduler);
+        await runner.Run("continuations wrap, grow and trim in FIFO order across passes", ContinuationOrder);
         await runner.Run("player loop defers reentrant work and keeps surviving waits first", FrameOrdering);
         await runner.Run("reentrant admissions share the frame array without creating a second queue", FrameTail);
         await runner.Run("player loop preserves active order across reentrant trim and growth", FrameTrimAndGrowth);
@@ -135,6 +136,31 @@ internal static class RuntimeV2Tests
         pump.AddContinuation(() => ticks++);
         pump.RunCore();
         Assert.Equal(4, ticks);
+    }
+
+    private static void ContinuationOrder()
+    {
+        using var pump = new ManagedPlayerLoop();
+        PlayerLoopHelper.SetStrategy(PlayerLoopTiming.PreUpdate, pump);
+        var seen = new List<int>();
+        void Add(int id) => pump.AddContinuation(() =>
+        {
+            seen.Add(id);
+            if (id == 2)
+            {
+                for (int i = 8; i < 32; i++) Add(i);
+                LuminTaskSource.Trim();
+            }
+            if (id == 31) { Add(32); Add(33); }
+        });
+        for (int i = 0; i < 8; i++) Add(i);
+        pump.RunCore();
+        Assert.True(seen.SequenceEqual(Enumerable.Range(0, 8)));
+        pump.RunCore();
+        LuminTaskSource.Trim();
+        Assert.True(seen.SequenceEqual(Enumerable.Range(0, 32)));
+        pump.Dispose();
+        Assert.True(seen.SequenceEqual(Enumerable.Range(0, 34)));
     }
 
     private static void FrameOrdering()
