@@ -474,7 +474,7 @@ public sealed class LuminDeque<T> : IDisposable, IEnumerable<T>
 
         _map = new T[_mapSize][];
 
-        int startNode = (_mapSize - numBlocks) / 2;
+        int startNode = (_mapSize - numBlocks + 1) / 2;
         _allocatedStart = startNode;
         _allocatedEnd = startNode + numBlocks;
 
@@ -490,85 +490,19 @@ public sealed class LuminDeque<T> : IDisposable, IEnumerable<T>
         _finish.CurIndex = _finish.FirstIndex;
     }
 
-    public LuminDeque(LuminDeque<T> other)
+    public LuminDeque(LuminDeque<T> other) : this(other.Count)
     {
-        _blockSize = other._blockSize;
-
-        int size = other.Count;
-        if (size == 0) size = MIN_CAPACITY;
-
-        int numBlocks = size / _blockSize + 1;
-        _mapSize = Math.Max(INITIAL_MAP_SIZE, numBlocks + 2);
-
-        _map = new T[_mapSize][];
-
-        int startNode = (_mapSize - numBlocks) / 2;
-        _allocatedStart = startNode;
-        _allocatedEnd = startNode + numBlocks;
-
-        for (int i = startNode; i < _allocatedEnd; i++)
-        {
-            _map[i] = new T[_blockSize];
-        }
-
-        _start.SetNode(startNode, _blockSize);
-        _start.CurIndex = _start.FirstIndex;
-        _finish.SetNode(startNode, _blockSize);
-        _finish.CurIndex = _finish.FirstIndex;
-
-        if (other.Count > 0)
-        {
-            Iterator it = other._start;
-            while (it.CurIndex != other._finish.CurIndex || it.NodeIndex != other._finish.NodeIndex)
-            {
-                _map[_finish.NodeIndex][_finish.CurIndex] = other._map[it.NodeIndex][it.CurIndex];
-                _finish.CurIndex++;
-
-                if (_finish.CurIndex == _finish.LastIndex)
-                {
-                    _finish.SetNode(_finish.NodeIndex + 1, _blockSize);
-                    _finish.CurIndex = _finish.FirstIndex;
-                }
-
-                it.CurIndex++;
-                if (it.CurIndex == it.LastIndex)
-                {
-                    it.SetNode(it.NodeIndex + 1, _blockSize);
-                    it.CurIndex = it.FirstIndex;
-                }
-            }
-        }
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private T[] AllocateBlock()
-    {
-        return new T[_blockSize];
+        foreach (var item in other) PushBackFast(item);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void ResetToCenter()
     {
-
-        int centerNode = _mapSize / 2;
-
-        if (centerNode < _allocatedStart || centerNode >= _allocatedEnd)
-        {
-            if (_map[centerNode] == null)
-            {
-                _map[centerNode] = AllocateBlock();
-            }
-
-            if (centerNode < _allocatedStart)
-                _allocatedStart = centerNode;
-            if (centerNode >= _allocatedEnd)
-                _allocatedEnd = centerNode + 1;
-        }
-
-        _start.SetNode(centerNode, _blockSize);
-        _start.CurIndex = _start.FirstIndex;
-        _finish.SetNode(centerNode, _blockSize);
-        _finish.CurIndex = _finish.FirstIndex;
+        // A trimmed deque may own only a slice away from the directory center.
+        int center = Math.Min(Math.Max(_mapSize / 2, _allocatedStart), _allocatedEnd - 1);
+        _start.SetNode(center, _blockSize);
+        _start.CurIndex = 0;
+        _finish = _start;
     }
 
     public T this[int index]
@@ -632,331 +566,154 @@ public sealed class LuminDeque<T> : IDisposable, IEnumerable<T>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void PushBack(T item)
     {
-        int cur = _finish.CurIndex;
-
-        if (cur == _start.CurIndex && _start.NodeIndex == _finish.NodeIndex)
-        {
-
-            int centerNode = _mapSize >> 1;
-            if (_start.NodeIndex != centerNode)
-            {
-                ResetToCenter();
-                cur = _finish.CurIndex;
-            }
-        }
-
-        _map[_finish.NodeIndex][cur++] = item;
-        _finish.CurIndex = cur;
-
-        if (cur == _finish.LastIndex)
-        {
-            int nextNode = _finish.NodeIndex + 1;
-
-            if (nextNode >= _mapSize)
-            {
-                ReallocateMap(1, false);
-                nextNode = _finish.NodeIndex + 1;
-            }
-
-            if (nextNode >= _allocatedEnd)
-            {
-                _map[nextNode] = AllocateBlock();
-                _allocatedEnd = nextNode + 1;
-            }
-
-            _finish.NodeIndex = nextNode;
-            _finish.FirstIndex = 0;
-            _finish.LastIndex = _blockSize;
-            _finish.CurIndex = 0;
-        }
+        EnsureCentered();
+        PushBackFast(item);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void PushFront(T item)
     {
-        int cur = _start.CurIndex;
-
-        if (cur == _finish.CurIndex && _start.NodeIndex == _finish.NodeIndex)
-        {
-
-            int centerNode = _mapSize >> 1;
-            if (_start.NodeIndex != centerNode)
-            {
-                ResetToCenter();
-                cur = _start.CurIndex;
-            }
-        }
-
-        if (cur != _start.FirstIndex)
-        {
-            _start.CurIndex = --cur;
-            _map[_start.NodeIndex][cur] = item;
-            return;
-        }
-
-        int prevNode = _start.NodeIndex - 1;
-
-        if (prevNode < 0)
-        {
-            ReallocateMap(1, true);
-            prevNode = _start.NodeIndex - 1;
-        }
-
-        if (prevNode < _allocatedStart)
-        {
-            _map[prevNode] = AllocateBlock();
-            _allocatedStart = prevNode;
-        }
-
-        _start.NodeIndex = prevNode;
-        _start.FirstIndex = 0;
-        _start.LastIndex = _blockSize;
-        cur = _blockSize - 1;
-        _start.CurIndex = cur;
-        _map[_start.NodeIndex][cur] = item;
+        EnsureCentered();
+        PushFrontFast(item);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void PushBackFast(T item)
     {
-        int cur = _finish.CurIndex;
-        _map[_finish.NodeIndex][cur] = item;
-        cur++;
+        _map[_finish.NodeIndex][_finish.CurIndex++] = item;
+        if (_finish.CurIndex == _blockSize) AdvanceBack();
+    }
 
-        if (cur != _finish.LastIndex)
+    private void AdvanceBack()
+    {
+        if (_finish.NodeIndex + 1 == _mapSize) Recenter();
+        int next = _finish.NodeIndex + 1;
+        if (next == _allocatedEnd)
         {
-            _finish.CurIndex = cur;
-        }
-        else
-        {
-            _finish.CurIndex = cur;
-            int nextNode = _finish.NodeIndex + 1;
-
-            if (nextNode >= _mapSize)
+            // Move an unused block from the opposite end for sliding windows.
+            if (_allocatedStart < _start.NodeIndex)
             {
-                ReallocateMap(1, false);
-                nextNode = _finish.NodeIndex + 1;
+                _map[next] = _map[_allocatedStart];
+                _map[_allocatedStart++] = null!;
             }
-
-            if (nextNode >= _allocatedEnd)
-            {
-                _map[nextNode] = AllocateBlock();
-                _allocatedEnd = nextNode + 1;
-            }
-
-            _finish.NodeIndex = nextNode;
-            _finish.FirstIndex = 0;
-            _finish.LastIndex = _blockSize;
-            _finish.CurIndex = 0;
+            else _map[next] = new T[_blockSize];
+            _allocatedEnd++;
         }
+        _finish.NodeIndex = next;
+        _finish.CurIndex = 0;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void PushFrontFast(T item)
     {
-        int cur = _start.CurIndex;
-        int first = _start.FirstIndex;
+        if (_start.CurIndex == 0) AdvanceFront();
+        _map[_start.NodeIndex][--_start.CurIndex] = item;
+    }
 
-        if (cur != first)
+    private void AdvanceFront()
+    {
+        if (_start.NodeIndex == 0) Recenter();
+        int previous = _start.NodeIndex - 1;
+        if (previous < _allocatedStart)
         {
-            cur--;
-            _map[_start.NodeIndex][cur] = item;
-            _start.CurIndex = cur;
-        }
-        else
-        {
-            int prevNode = _start.NodeIndex - 1;
-
-            if (prevNode < 0)
+            if (_allocatedEnd > _finish.NodeIndex + 1)
             {
-                ReallocateMap(1, true);
-                prevNode = _start.NodeIndex - 1;
+                _map[previous] = _map[--_allocatedEnd];
+                _map[_allocatedEnd] = null!;
             }
-
-            if (prevNode < _allocatedStart)
-            {
-                _map[prevNode] = AllocateBlock();
-                _allocatedStart = prevNode;
-            }
-
-            _start.NodeIndex = prevNode;
-            first = 0;
-            _start.FirstIndex = first;
-            _start.LastIndex = first + _blockSize;
-            cur = first + _blockSize - 1;
-            _map[_start.NodeIndex][cur] = item;
-            _start.CurIndex = cur;
+            else _map[previous] = new T[_blockSize];
+            _allocatedStart = previous;
         }
+        _start.NodeIndex = previous;
+        _start.CurIndex = _blockSize;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static T Take(ref T slot)
+    {
+        T result = slot;
+        if (RuntimeHelpers.IsReferenceOrContainsReferences<T>()) slot = default!;
+        return result;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public T PopBackFast()
     {
-        int cur = _finish.CurIndex;
-        int first = _finish.FirstIndex;
-
-        if (cur != first)
+        if (_finish.CurIndex == 0)
         {
-            cur--;
-            _finish.CurIndex = cur;
-            return _map[_finish.NodeIndex][cur];
+            _finish.NodeIndex--;
+            _finish.CurIndex = _blockSize;
         }
-
-        int prevNode = _finish.NodeIndex - 1;
-        _finish.NodeIndex = prevNode;
-        first = 0;
-        _finish.FirstIndex = first;
-        cur = first + _blockSize;
-        _finish.LastIndex = cur;
-        cur--;
-        _finish.CurIndex = cur;
-        return _map[_finish.NodeIndex][cur];
+        return Take(ref _map[_finish.NodeIndex][--_finish.CurIndex]);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public T PopFrontFast()
     {
-        int cur = _start.CurIndex;
-        T result = _map[_start.NodeIndex][cur];
-        cur++;
-
-        if (cur != _start.LastIndex)
+        T result = Take(ref _map[_start.NodeIndex][_start.CurIndex++]);
+        if (_start.CurIndex == _blockSize)
         {
-            _start.CurIndex = cur;
+            _start.NodeIndex++;
+            _start.CurIndex = 0;
         }
-        else
-        {
-            _start.CurIndex = cur;
-            int nextNode = _start.NodeIndex + 1;
-            _start.NodeIndex = nextNode;
-            int first = 0;
-            _start.FirstIndex = first;
-            _start.LastIndex = first + _blockSize;
-            _start.CurIndex = first;
-        }
-
         return result;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void EnsureCentered()
     {
-        if (_start.NodeIndex == _finish.NodeIndex && _start.CurIndex == _finish.CurIndex)
-        {
-            int centerNode = _mapSize >> 1;
-            if (_start.NodeIndex != centerNode)
-            {
-                ResetToCenter();
-            }
-        }
+        if (_start.NodeIndex == _finish.NodeIndex && _start.CurIndex == _finish.CurIndex &&
+            _start.NodeIndex != _mapSize / 2) ResetToCenter();
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public T PopBack()
-    {
-        int cur = _finish.CurIndex;
-        if (cur != _finish.FirstIndex)
-        {
-            --cur;
-            _finish.CurIndex = cur;
-            return _map[_finish.NodeIndex][cur];
-        }
-
-        int prevNode = _finish.NodeIndex - 1;
-        _finish.NodeIndex = prevNode;
-        int first = 0;
-        _finish.FirstIndex = first;
-        cur = first + _blockSize;
-        _finish.LastIndex = cur;
-        --cur;
-        _finish.CurIndex = cur;
-        return _map[_finish.NodeIndex][cur];
-    }
+    public T PopBack() => PopBackFast();
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public T PopFront()
-    {
-        int cur = _start.CurIndex;
-        T result = _map[_start.NodeIndex][cur++];
-        _start.CurIndex = cur;
+    public T PopFront() => PopFrontFast();
 
-        if (cur == _start.LastIndex)
-        {
-            int nextNode = _start.NodeIndex + 1;
-            _start.NodeIndex = nextNode;
-            int first = 0;
-            _start.FirstIndex = first;
-            _start.LastIndex = first + _blockSize;
-            _start.CurIndex = first;
-        }
-
-        return result;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Clear()
     {
-        if (_start.NodeIndex == _finish.NodeIndex && _start.CurIndex == _finish.CurIndex)
-            return;
-
+        if (Count == 0) return;
+        if (RuntimeHelpers.IsReferenceOrContainsReferences<T>())
+        {
+            int first = _start.CurIndex;
+            for (int i = _start.NodeIndex; i <= _finish.NodeIndex; i++)
+            {
+                int end = i == _finish.NodeIndex ? _finish.CurIndex : _blockSize;
+                Array.Clear(_map[i], first, end - first);
+                first = 0;
+            }
+        }
         ResetToCenter();
     }
 
-    private void ReallocateMap(int nodesToAdd, bool addAtFront)
+    private void Recenter() => MoveBlocks(AllocatedBlocks >= _mapSize / 2 ? checked(_mapSize * 2) : _mapSize);
+
+    private void MoveBlocks(int size)
     {
-        int oldNodeCount = (_finish.NodeIndex - _start.NodeIndex) + 1;
-        int newNodeCount = oldNodeCount + nodesToAdd;
-
-        int newStartNode;
-        if (_mapSize > (newNodeCount << 1))
+        // Keep the entire allocated range contiguous and each block referenced once.
+        int count = AllocatedBlocks;
+        int start = (size - count) / 2;
+        int shift = start - _allocatedStart;
+        var target = size == _mapSize ? _map : new T[size][];
+        Array.Copy(_map, _allocatedStart, target, start, count);
+        if (size == _mapSize)
         {
-            newStartNode = (_mapSize - newNodeCount) >> 1 + (addAtFront ? nodesToAdd : 0);
-
-            int copyCount = oldNodeCount;
-            int src = _start.NodeIndex;
-            int dst = newStartNode;
-
-            if (dst < src)
-            {
-                Array.Copy(_map, src, _map, dst, copyCount);
-            }
-            else
-            {
-                while (copyCount-- > 0)
-                    _map[dst + copyCount] = _map[src + copyCount];
-            }
-
-            int offset = newStartNode - src;
-            _allocatedStart += offset;
-            _allocatedEnd += offset;
+            if (shift > 0) Array.Clear(target, _allocatedStart, Math.Min(shift, count));
+            else Array.Clear(target, Math.Max(_allocatedStart, start + count), Math.Min(-shift, count));
         }
-        else
-        {
-            int newMapSize = _mapSize + Math.Max(_mapSize, nodesToAdd) + 2;
-
-            T[][] newMap = new T[newMapSize][];
-
-            newStartNode = (newMapSize - newNodeCount) >> 1 + (addAtFront ? nodesToAdd : 0);
-
-            Array.Copy(_map, _start.NodeIndex, newMap, newStartNode, oldNodeCount);
-
-            int oldStart = _start.NodeIndex;
-            int newStart = newStartNode;
-            int rangeSize = _allocatedEnd - _allocatedStart;
-            _allocatedStart = newStart - (oldStart - _allocatedStart);
-            _allocatedEnd = _allocatedStart + rangeSize;
-
-            _map = newMap;
-            _mapSize = newMapSize;
-        }
-
-        _start.SetNode(newStartNode, _blockSize);
-        _finish.SetNode(newStartNode + oldNodeCount - 1, _blockSize);
+        _map = target;
+        _mapSize = size;
+        _allocatedStart = start;
+        _allocatedEnd = start + count;
+        _start.NodeIndex += shift;
+        _finish.NodeIndex += shift;
     }
 
     public void Dispose()
     {
-        _map = null;
+        _map = null!;
         _mapSize = 0;
         _start = default;
         _finish = default;
@@ -1017,118 +774,49 @@ public sealed class LuminDeque<T> : IDisposable, IEnumerable<T>
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public bool Contains(T item)
-    {
-        if (Count == 0) return false;
+    public bool Contains(T item) => IndexOf(item) >= 0;
 
-        var comparer = EqualityComparer<T>.Default;
-        int cur = _start.CurIndex;
-        int node = _start.NodeIndex;
-        int last = _start.LastIndex;
-        int finishCur = _finish.CurIndex;
-        int finishNode = _finish.NodeIndex;
-
-        while (node != finishNode || cur != finishCur)
-        {
-            if (comparer.Equals(_map[node][cur], item))
-                return true;
-
-            if (++cur == last)
-            {
-                node++;
-                cur = 0;
-                last = _blockSize;
-            }
-        }
-
-        return false;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public T[] ToArray()
     {
-        int size = Count;
-        if (size == 0) return Array.Empty<T>();
-
-        T[] result = new T[size];
-        int index = 0;
-        int cur = _start.CurIndex;
-        int node = _start.NodeIndex;
-        int last = _start.LastIndex;
-        int finishCur = _finish.CurIndex;
-        int finishNode = _finish.NodeIndex;
-
-        while (node != finishNode || cur != finishCur)
-        {
-            result[index++] = _map[node][cur];
-
-            if (++cur == last)
-            {
-                node++;
-                cur = 0;
-                last = _blockSize;
-            }
-        }
-
+        int count = Count;
+        if (count == 0) return Array.Empty<T>();
+        var result = new T[count];
+        CopyTo(result.AsSpan());
         return result;
     }
 
     public void CopyTo(T[] array, int arrayIndex = 0)
     {
-        if (array == null)
-            throw new ArgumentNullException(nameof(array));
-
-        int count = Count;
-        if (arrayIndex < 0 || arrayIndex + count > array.Length)
+        if (array == null) throw new ArgumentNullException(nameof(array));
+        int remaining = Count;
+        if (arrayIndex < 0 || arrayIndex > array.Length - remaining)
             throw new ArgumentOutOfRangeException(nameof(arrayIndex));
 
-        if (count == 0) return;
-
-        int index = arrayIndex;
-        int cur = _start.CurIndex;
-        int node = _start.NodeIndex;
-        int last = _start.LastIndex;
-        int finishCur = _finish.CurIndex;
-        int finishNode = _finish.NodeIndex;
-
-        while (node != finishNode || cur != finishCur)
+        // Array.Copy also supports covariant destination arrays.
+        int first = _start.CurIndex;
+        for (int i = _start.NodeIndex; remaining > 0; i++)
         {
-            array[index++] = _map[node][cur];
-
-            if (++cur == last)
-            {
-                node++;
-                cur = 0;
-                last = _blockSize;
-            }
+            int length = Math.Min(remaining, _blockSize - first);
+            Array.Copy(_map[i], first, array, arrayIndex, length);
+            arrayIndex += length;
+            remaining -= length;
+            first = 0;
         }
     }
 
     public void CopyTo(Span<T> destination)
     {
-        int count = Count;
-        if (destination.Length < count)
+        int remaining = Count;
+        if (destination.Length < remaining)
             throw new ArgumentException("Destination span is too small", nameof(destination));
-
-        if (count == 0) return;
-
-        int index = 0;
-        int cur = _start.CurIndex;
-        int node = _start.NodeIndex;
-        int last = _start.LastIndex;
-        int finishCur = _finish.CurIndex;
-        int finishNode = _finish.NodeIndex;
-
-        while (node != finishNode || cur != finishCur)
+        int first = _start.CurIndex;
+        for (int i = _start.NodeIndex; remaining > 0; i++)
         {
-            destination[index++] = _map[node][cur];
-
-            if (++cur == last)
-            {
-                node++;
-                cur = 0;
-                last = _blockSize;
-            }
+            int length = Math.Min(remaining, _blockSize - first);
+            _map[i].AsSpan(first, length).CopyTo(destination);
+            destination = destination.Slice(length);
+            remaining -= length;
+            first = 0;
         }
     }
 
@@ -1322,7 +1010,7 @@ public sealed class LuminDeque<T> : IDisposable, IEnumerable<T>
         {
 
             PushFront(Front);
-            for (int i = 0; i < index - 1; i++)
+            for (int i = 0; i < index; i++)
                 this[i] = this[i + 1];
             this[index] = item;
         }
@@ -1370,13 +1058,21 @@ public sealed class LuminDeque<T> : IDisposable, IEnumerable<T>
     public void RemoveRange(int index, int count)
     {
         int size = Count;
-        if (index < 0 || count < 0 || index + count > size)
+        if (index < 0 || count < 0 || index > size - count)
             throw new ArgumentOutOfRangeException();
 
         if (count == 0) return;
 
-        for (int i = 0; i < count; i++)
-            RemoveAt(index);
+        if (index < size - index - count)
+        {
+            for (int i = index - 1; i >= 0; i--) this[i + count] = this[i];
+            RemoveFrontFast(count);
+        }
+        else
+        {
+            for (int i = index + count; i < size; i++) this[i - count] = this[i];
+            RemoveBackFast(count);
+        }
     }
 
     public int RemoveAll(Func<T, bool> predicate)
@@ -1603,36 +1299,23 @@ public sealed class LuminDeque<T> : IDisposable, IEnumerable<T>
 
     public void TrimExcess()
     {
-        int count = Count;
-        if (count == 0)
+        if (_mapSize == 0) return;
+        int used = _finish.NodeIndex - _start.NodeIndex + 1;
+        int size = Math.Max(INITIAL_MAP_SIZE, used + 2);
+        if (size < _mapSize)
         {
-
-            for (int i = 0; i < _mapSize; i++)
-            {
-                _map[i] = null;
-            }
-
-            _allocatedStart = _mapSize / 2;
-            _allocatedEnd = _allocatedStart;
-            ResetToCenter();
-            return;
+            _allocatedStart = _start.NodeIndex;
+            _allocatedEnd = _finish.NodeIndex + 1;
+            MoveBlocks(size);
         }
-
-        for (int i = 0; i < _allocatedStart; i++)
+        else
         {
-            _map[i] = null;
+            Array.Clear(_map, _allocatedStart, _start.NodeIndex - _allocatedStart);
+            Array.Clear(_map, _finish.NodeIndex + 1, _allocatedEnd - _finish.NodeIndex - 1);
+            _allocatedStart = _start.NodeIndex;
+            _allocatedEnd = _finish.NodeIndex + 1;
         }
-
-        int startNodeIndex = _start.NodeIndex;
-        int finishNodeIndex = _finish.NodeIndex;
-
-        for (int i = finishNodeIndex + 1; i < _mapSize; i++)
-        {
-            _map[i] = null;
-        }
-
-        _allocatedStart = startNodeIndex;
-        _allocatedEnd = finishNodeIndex + 1;
+        if (Count == 0) ResetToCenter();
     }
 
     public void EnsureCapacity(int capacity)
@@ -1693,29 +1376,8 @@ public sealed class LuminDeque<T> : IDisposable, IEnumerable<T>
 
     public LuminDeque<TResult> Select<TResult>(Func<T, TResult> selector)
     {
-        if (selector == null)
-            throw new ArgumentNullException(nameof(selector));
-
-        var result = new LuminDeque<TResult>(Count);
-        int cur = _start.CurIndex;
-        int node = _start.NodeIndex;
-        int last = _start.LastIndex;
-        int finishCur = _finish.CurIndex;
-        int finishNode = _finish.NodeIndex;
-
-        while (node != finishNode || cur != finishCur)
-        {
-            result.PushBack(selector(_map[node][cur]));
-
-            if (++cur == last)
-            {
-                node++;
-                cur = 0;
-                last = _blockSize;
-            }
-        }
-
-        return result;
+        if (selector == null) throw new ArgumentNullException(nameof(selector));
+        return ConvertAll(selector);
     }
 
     public int CountBy(Func<T, bool> predicate)
@@ -2092,7 +1754,7 @@ public sealed class LuminDeque<T> : IDisposable, IEnumerable<T>
         int blocksNeeded = (capacity + _blockSize - 1) / _blockSize;
         int newMapSize = Math.Max(_mapSize * 2, blocksNeeded + 2);
 
-        ReallocateMap(newMapSize - _mapSize, false);
+        MoveBlocks(newMapSize);
     }
 
     public Enumerator GetEnumerator() => new(this);

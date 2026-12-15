@@ -7,6 +7,8 @@ public static class AsyncExTests
 {
     public static async Task RunAll(TestRunner r)
     {
+        await r.Run("deque maintains order and block ownership across growth and trimming", DequeBlocks);
+        await r.Run("deque releases references on pop and clear", DequeLifetime);
         await r.Run("AsyncLock provides mutual exclusion", LockMutualExclusion);
         await r.Run("AsyncLock under concurrency (exact count)", LockConcurrency);
         await r.Run("AsyncLock cancellation does not break the lock", LockCancellation);
@@ -27,6 +29,71 @@ public static class AsyncExTests
         await r.Run("AsyncLazy retry keeps overlapping waiter batches separate", RetryWithWaiters);
         await r.Run("Reactive waiters keep order, reentrancy and cancellation identity", ReactiveDelivery);
         await r.Run("AsyncSemaphore timeout remains armed", SemaphoreTimeout);
+    }
+
+    private static void DequeBlocks()
+    {
+        using var q = new LuminDeque<int>();
+        var items = new List<int>();
+        var random = new Random(1215);
+        for (int i = 0; i < 20000; ++i)
+        {
+            int index = random.Next(items.Count + 1);
+            switch (random.Next(10))
+            {
+                case 0 or 1: q.PushFront(i); items.Insert(0, i); break;
+                case 2 or 3: q.PushBackFast(i); items.Add(i); break;
+                case 4 when items.Count > 0:
+                    Assert.Equal(items[0], q.PopFrontFast()); items.RemoveAt(0); break;
+                case 5 when items.Count > 0:
+                    Assert.Equal(items[^1], q.PopBack()); items.RemoveAt(items.Count - 1); break;
+                case 6: q.Insert(index, i); items.Insert(index, i); break;
+                case 7 when items.Count > 2500:
+                    int length = random.Next(items.Count - index + 1);
+                    q.RemoveRange(index, length); items.RemoveRange(index, length); break;
+                case 8 when i % 37 == 0: q.TrimExcess(); break;
+                case 9 when i % 97 == 0: q.Reserve(8192); break;
+            }
+            if (i % 211 != 0) continue;
+            Assert.Equal(items.Count, q.Count);
+            Assert.True(q.ToArray().SequenceEqual(items));
+            using var clone = q.Clone();
+            Assert.True(clone.SequenceEqual(items));
+        }
+
+        q.Clear();
+        q.TrimExcess();
+        Assert.Equal(1, q.AllocatedBlocks);
+        q.Fill(0, 512);
+        for (int i = 0; i < 4096; i++) { q.PushBackFast(i); q.PopFrontFast(); }
+        long mark = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 4096; i < 16384; i++) { q.PushBackFast(i); q.PopFrontFast(); }
+        for (int i = 0; i < 12288; i++) { q.PushFrontFast(i); q.PopBackFast(); }
+        Assert.Equal(0L, GC.GetAllocatedBytesForCurrentThread() - mark);
+        Assert.Equal(12287, q.Front);
+        Assert.Equal(11776, q.Back);
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static WeakReference[] RemoveReferences(LuminDeque<(string, object)> q)
+    {
+        var values = new[] { new object(), new object(), new object() };
+        for (int i = 0; i < 200; i++) q.PushBack(("clear", values[0]));
+        q.PushFront(("front", values[1]));
+        q.PushBack(("back", values[2]));
+        q.PopFrontFast();
+        q.PopBack();
+        q.Clear();
+        return Array.ConvertAll(values, static item => new WeakReference(item));
+    }
+
+    private static void DequeLifetime()
+    {
+        using var q = new LuminDeque<(string, object)>();
+        var weak = RemoveReferences(q);
+        GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+        foreach (var reference in weak) Assert.False(reference.IsAlive);
+        GC.KeepAlive(q);
     }
 
     private static async LuminTask LockMutualExclusion()
