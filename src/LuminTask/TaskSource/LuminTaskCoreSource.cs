@@ -366,7 +366,7 @@ public static partial class LuminTaskSource
     internal static bool TrySetCanceled(ulong handle, CancellationToken token = default)
     {
         if (!token.CanBeCanceled) return Complete(handle, LuminTaskStatus.Canceled, null);
-        var cell = StateTuple.Create(in token);
+        var cell = StatePool<CancellationToken>.Create(in token);
         if (Complete(handle, LuminTaskStatus.Canceled, cell)) return true;
         cell.Dispose();
         return false;

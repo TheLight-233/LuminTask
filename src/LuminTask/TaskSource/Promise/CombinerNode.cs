@@ -52,7 +52,7 @@ internal abstract class CombinerNode : SlotObserver, ILuminCacheNode
 
     private void RegisterWithState(ulong handle, int index)
     {
-        var observation = StateTuple.Create(new Observation(this, handle, index));
+        var observation = StatePool<Observation>.Create(new Observation(this, handle, index));
         try { LuminTaskSource.OnCompleted(handle, OnReady, observation); }
         catch { observation.Dispose(); throw; }
     }
