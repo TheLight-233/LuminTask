@@ -60,35 +60,95 @@ public readonly struct WhenEachResult<T>
     }
 }
 
+// A short inline batch needs one consumer identity. It owns its values directly,
+// never exposes a pooled object and never registers a cancellation callback.
+internal sealed class InlineBatch<T> : ILuminTaskAsyncEnumerable<WhenEachResult<T>>,
+    ILuminTaskAsyncEnumerator<WhenEachResult<T>>
+{
+    private StorageGate _gate;
+    private CancellationToken _token;
+    private T _first, _second, _third, _fourth;
+    private readonly int _count;
+    private int _index = -1;
+    public WhenEachResult<T> Current { get; private set; }
+
+    internal InlineBatch(int count, T first, T second = default!, T third = default!, T fourth = default!)
+    {
+        _count = count;
+        _first = first;
+        _second = second;
+        _third = third;
+        _fourth = fourth;
+    }
+
+    public ILuminTaskAsyncEnumerator<WhenEachResult<T>> GetAsyncEnumerator(CancellationToken cancellationToken = default)
+    {
+        _gate.Enter();
+        if (_index != -1)
+        {
+            _gate.Exit();
+            throw new InvalidOperationException("WhenEach inputs have already been consumed.");
+        }
+        _token = cancellationToken;
+        _index = 0;
+        _gate.Exit();
+        return this;
+    }
+
+    public LuminTask<bool> MoveNextAsync()
+    {
+        // The gate protects only field reads, copies and clears. Create canceled
+        // tasks after unlocking, and share the generic load/store across indices.
+        _gate.Enter();
+        var token = _token;
+        if (token.IsCancellationRequested)
+        {
+            _gate.Exit();
+            return LuminTask.FromCanceled<bool>(token);
+        }
+        int index = _index;
+        if ((uint)index >= (uint)_count)
+        {
+            _gate.Exit();
+            return CompletedTasks.False();
+        }
+
+        _index = index + 1;
+        ref T item = ref _first;
+        if (index == 1) item = ref _second;
+        else if (index == 2) item = ref _third;
+        else if (index == 3) item = ref _fourth;
+        Current = new WhenEachResult<T>(item);
+        item = default!;
+        _gate.Exit();
+        return CompletedTasks.True();
+    }
+
+    public LuminTask DisposeAsync()
+    {
+        _gate.Enter();
+        if (_index < _count) _first = _second = _third = _fourth = default!;
+        _index = _count;
+        _token = default;
+        Current = default;
+        _gate.Exit();
+        return default;
+    }
+}
+
 internal sealed class WhenEachPromise<T> : ILuminTaskAsyncEnumerable<WhenEachResult<T>>
 {
     private LuminTask<T>[]? _tasks;
 
-    public WhenEachPromise(LuminTask<T>[] tasks)
+    private readonly bool _owned;
+
+    internal WhenEachPromise(LuminTask<T>[] tasks, bool owned = false)
     {
         _tasks = tasks;
+        _owned = owned;
     }
 
-    public WhenEachPromise(IEnumerable<LuminTask<T>> tasks)
-    {
-        _tasks = tasks.ToArray();
-    }
-
-    public WhenEachPromise(LuminTask<T> task1) : this([task1]) { }
-    public WhenEachPromise(LuminTask<T> task1, LuminTask<T> task2) : this([task1, task2]) { }
-    public WhenEachPromise(LuminTask<T> task1, LuminTask<T> task2, LuminTask<T> task3) : this([task1, task2, task3]) { }
-    public WhenEachPromise(LuminTask<T> task1, LuminTask<T> task2, LuminTask<T> task3, LuminTask<T> task4) : this([task1, task2, task3, task4]) { }
-    public WhenEachPromise(LuminTask<T> task1, LuminTask<T> task2, LuminTask<T> task3, LuminTask<T> task4, LuminTask<T> task5) : this([task1, task2, task3, task4, task5]) { }
-    public WhenEachPromise(LuminTask<T> task1, LuminTask<T> task2, LuminTask<T> task3, LuminTask<T> task4, LuminTask<T> task5, LuminTask<T> task6) : this([task1, task2, task3, task4, task5, task6]) { }
-    public WhenEachPromise(LuminTask<T> task1, LuminTask<T> task2, LuminTask<T> task3, LuminTask<T> task4, LuminTask<T> task5, LuminTask<T> task6, LuminTask<T> task7) : this([task1, task2, task3, task4, task5, task6, task7]) { }
-    public WhenEachPromise(LuminTask<T> task1, LuminTask<T> task2, LuminTask<T> task3, LuminTask<T> task4, LuminTask<T> task5, LuminTask<T> task6, LuminTask<T> task7, LuminTask<T> task8) : this([task1, task2, task3, task4, task5, task6, task7, task8]) { }
-    public WhenEachPromise(LuminTask<T> task1, LuminTask<T> task2, LuminTask<T> task3, LuminTask<T> task4, LuminTask<T> task5, LuminTask<T> task6, LuminTask<T> task7, LuminTask<T> task8, LuminTask<T> task9) : this([task1, task2, task3, task4, task5, task6, task7, task8, task9]) { }
-    public WhenEachPromise(LuminTask<T> task1, LuminTask<T> task2, LuminTask<T> task3, LuminTask<T> task4, LuminTask<T> task5, LuminTask<T> task6, LuminTask<T> task7, LuminTask<T> task8, LuminTask<T> task9, LuminTask<T> task10) : this([task1, task2, task3, task4, task5, task6, task7, task8, task9, task10]) { }
-    public WhenEachPromise(LuminTask<T> task1, LuminTask<T> task2, LuminTask<T> task3, LuminTask<T> task4, LuminTask<T> task5, LuminTask<T> task6, LuminTask<T> task7, LuminTask<T> task8, LuminTask<T> task9, LuminTask<T> task10, LuminTask<T> task11) : this([task1, task2, task3, task4, task5, task6, task7, task8, task9, task10, task11]) { }
-    public WhenEachPromise(LuminTask<T> task1, LuminTask<T> task2, LuminTask<T> task3, LuminTask<T> task4, LuminTask<T> task5, LuminTask<T> task6, LuminTask<T> task7, LuminTask<T> task8, LuminTask<T> task9, LuminTask<T> task10, LuminTask<T> task11, LuminTask<T> task12) : this([task1, task2, task3, task4, task5, task6, task7, task8, task9, task10, task11, task12]) { }
-    public WhenEachPromise(LuminTask<T> task1, LuminTask<T> task2, LuminTask<T> task3, LuminTask<T> task4, LuminTask<T> task5, LuminTask<T> task6, LuminTask<T> task7, LuminTask<T> task8, LuminTask<T> task9, LuminTask<T> task10, LuminTask<T> task11, LuminTask<T> task12, LuminTask<T> task13) : this([task1, task2, task3, task4, task5, task6, task7, task8, task9, task10, task11, task12, task13]) { }
-    public WhenEachPromise(LuminTask<T> task1, LuminTask<T> task2, LuminTask<T> task3, LuminTask<T> task4, LuminTask<T> task5, LuminTask<T> task6, LuminTask<T> task7, LuminTask<T> task8, LuminTask<T> task9, LuminTask<T> task10, LuminTask<T> task11, LuminTask<T> task12, LuminTask<T> task13, LuminTask<T> task14) : this([task1, task2, task3, task4, task5, task6, task7, task8, task9, task10, task11, task12, task13, task14]) { }
-    public WhenEachPromise(LuminTask<T> task1, LuminTask<T> task2, LuminTask<T> task3, LuminTask<T> task4, LuminTask<T> task5, LuminTask<T> task6, LuminTask<T> task7, LuminTask<T> task8, LuminTask<T> task9, LuminTask<T> task10, LuminTask<T> task11, LuminTask<T> task12, LuminTask<T> task13, LuminTask<T> task14, LuminTask<T> task15) : this([task1, task2, task3, task4, task5, task6, task7, task8, task9, task10, task11, task12, task13, task14, task15]) { }
+    internal WhenEachPromise(IEnumerable<LuminTask<T>> tasks) : this(tasks.ToArray(), owned: true) { }
 
     public ILuminTaskAsyncEnumerator<WhenEachResult<T>> GetAsyncEnumerator(
         CancellationToken cancellationToken = default)
@@ -99,7 +159,7 @@ internal sealed class WhenEachPromise<T> : ILuminTaskAsyncEnumerable<WhenEachRes
         {
             int i = 1;
             while (i < tasks.Length && tasks[i]._handle == 0) i++;
-            if (i == tasks.Length) return new InlineEnumerator(tasks);
+            if (i == tasks.Length) return new InlineEnumerator(tasks, _owned);
         }
         return new Enumerator(tasks, cancellationToken);
     }
@@ -108,32 +168,50 @@ internal sealed class WhenEachPromise<T> : ILuminTaskAsyncEnumerable<WhenEachRes
     // so the caller can immediately reuse its task array, even before the first MoveNext.
     private sealed class InlineEnumerator : ILuminTaskAsyncEnumerator<WhenEachResult<T>>
     {
-        private readonly object _gate = new();
+        private StorageGate _gate;
         private T[]? _values;
+        private LuminTask<T>[]? _owned;
         private int _index;
         public WhenEachResult<T> Current { get; private set; }
 
-        internal InlineEnumerator(LuminTask<T>[] tasks)
+        internal InlineEnumerator(LuminTask<T>[] tasks, bool owned)
         {
-            _values = new T[tasks.Length];
-            for (int i = 0; i < tasks.Length; i++) _values[i] = tasks[i]._result!;
+            if (owned) _owned = tasks;
+            else
+            {
+                _values = new T[tasks.Length];
+                for (int i = 0; i < tasks.Length; i++) _values[i] = tasks[i]._result!;
+            }
         }
 
         public LuminTask<bool> MoveNextAsync()
         {
-            lock (_gate)
+            _gate.Enter();
+            try
             {
-                if (_values == null) return CompletedTasks.False();
-                Current = new WhenEachResult<T>(_values[_index]);
-                _values[_index++] = default!;
-                if (_index == _values.Length) _values = null;
+                if (_owned != null)
+                {
+                    Current = new WhenEachResult<T>(_owned[_index]._result!);
+                    _owned[_index++] = default;
+                    if (_index == _owned.Length) _owned = null;
+                }
+                else
+                {
+                    if (_values == null) return CompletedTasks.False();
+                    Current = new WhenEachResult<T>(_values[_index]);
+                    _values[_index++] = default!;
+                    if (_index == _values.Length) _values = null;
+                }
                 return CompletedTasks.True();
             }
+            finally { _gate.Exit(); }
         }
 
         public LuminTask DisposeAsync()
         {
-            lock (_gate) { _values = null; Current = default; }
+            _gate.Enter();
+            try { _owned = null; _values = null; Current = default; }
+            finally { _gate.Exit(); }
             return default;
         }
     }

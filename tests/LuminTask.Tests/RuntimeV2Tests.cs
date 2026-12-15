@@ -921,6 +921,29 @@ internal static class RuntimeV2Tests
 
     private static void EnumerationOwnership()
     {
+        var one = LuminTask.FromResult("one");
+        var batch = LuminTask.WhenEach(one, LuminTask.FromResult("two"), one, LuminTask.FromResult("four"));
+        var reader = batch.GetAsyncEnumerator();
+        foreach (string value in new[] { "one", "two", "one", "four" })
+        {
+            Assert.True(reader.MoveNextAsync().GetResult());
+            Assert.Equal(value, reader.Current.GetResult());
+        }
+        Assert.False(reader.MoveNextAsync().GetResult());
+        reader.DisposeAsync().GetResult();
+        Assert.False(reader.MoveNextAsync().GetResult());
+        try { batch.GetAsyncEnumerator(); Assert.Fail("expected single consumption"); }
+        catch (InvalidOperationException) { }
+
+        using var stop = new CancellationTokenSource();
+        reader = LuminTask.WhenEach(one, one).GetAsyncEnumerator(stop.Token);
+        Assert.True(reader.MoveNextAsync().GetResult());
+        stop.Cancel();
+        try { reader.MoveNextAsync().GetResult(); Assert.Fail("expected canceled MoveNext"); }
+        catch (OperationCanceledException e) { Assert.Equal(stop.Token, e.CancellationToken); }
+        reader.DisposeAsync().GetResult();
+        Assert.False(reader.MoveNextAsync().GetResult());
+
         var inline = new[] { LuminTask.FromResult("first"), LuminTask.FromResult("second") };
         var enumerable = LuminTask.WhenEach(inline);
         var first = enumerable.GetAsyncEnumerator();
