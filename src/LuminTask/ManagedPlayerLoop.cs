@@ -214,7 +214,9 @@ public class ManagedPlayerLoop : IPlayLoopStrategy
     }
 
     private Timer EnsureTimer(TimerBuffers driver) =>
-        driver.Timer ??= new Timer(static s => ((ManagedPlayerLoop)s!).RunCore(), this, Timeout.Infinite, Timeout.Infinite);
+        driver.Timer ??= new Timer(Tick, this, Timeout.Infinite, Timeout.Infinite);
+
+    private static void Tick(object? state) => ((ManagedPlayerLoop)state!).RunCore();
 
     public void RunCore()
     {
