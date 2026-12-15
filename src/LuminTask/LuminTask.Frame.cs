@@ -16,7 +16,7 @@ public partial struct LuminTask
         if (cancellationToken.IsCancellationRequested) return FromCanceled(cancellationToken);
         if (frameCount == 0) return CompletedTask();
 
-        if (frameCount == 1) return Yield(timing, cancellationToken);
+        if (frameCount == 1) return QueueYield(timing, cancellationToken);
         var handle = RentTimerSlot(frameCount, 0);
 
         PlayerLoopHelper.Schedule(timing, new LuminTaskState(handle, cancellationToken), DelayFrameStep);
@@ -32,14 +32,10 @@ public partial struct LuminTask
             return false;
         }
 
-#if NET8_0_OR_GREATER
-        var slot = LuminTaskSource.EnterPending(state.Handle, out long control);
-        if (slot.IsNull) return false;
-#else
-        var page = LuminTaskSource.EnterPending(state.Handle, out int i, out long control);
+        var page = SlotStore.Find(state.Handle, out int i);
         if (page == null) return false;
         var slot = page.GetSlot(i);
-#endif
+        if (!LuminTaskSource.EnterAwaitedDelay(ref slot, state.Handle, out long control)) return false;
         if (--slot.Data.First > 0)
         {
             Volatile.Write(ref slot.Control, control);

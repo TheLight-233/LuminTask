@@ -16,13 +16,20 @@ public partial struct LuminTask
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static LuminTask Yield()
     {
-        return Yield(PlayerLoopTiming.Default, CancellationToken.None);
+        return Yield(PlayerLoopTiming.Default);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static LuminTask Yield(PlayerLoopTiming timing)
     {
-        return Yield(timing, CancellationToken.None);
+        return QueueYield(timing, default);
+    }
+
+    private static LuminTask QueueYield(PlayerLoopTiming timing, CancellationToken token)
+    {
+        var handle = RentSlot();
+        PlayerLoopHelper.Schedule(timing, new LuminTaskState(handle, token), YieldPromise.MoveNextAction);
+        return new LuminTask(handle);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -34,16 +41,11 @@ public partial struct LuminTask
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static LuminTask Yield(PlayerLoopTiming timing, CancellationToken cancellationToken, bool cancelImmediately = false)
     {
+        if (cancellationToken.IsCancellationRequested) return FromCanceled(cancellationToken);
+        if (!cancelImmediately || !cancellationToken.CanBeCanceled) return QueueYield(timing, cancellationToken);
+
         var handle = RentSlot();
-
-        if (cancellationToken.IsCancellationRequested)
-        {
-            LuminTaskSource.TrySetCanceled(handle, cancellationToken);
-            return new LuminTask(handle);
-        }
-
-        if (cancelImmediately && cancellationToken.CanBeCanceled)
-            AttachCancellation(handle, cancellationToken);
+        AttachCancellation(handle, cancellationToken);
 
         PlayerLoopHelper.Schedule(timing, new LuminTaskState(handle, cancellationToken), YieldPromise.MoveNextAction);
 
