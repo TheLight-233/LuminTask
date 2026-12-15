@@ -30,7 +30,7 @@ public static partial class LuminTaskSource
     private const long PendingMask = IdentityMask | Active | StatusMask;
     // Only ConfigureAwait opts a slot into capture. Keep the capture implementation
     // reachable from that API so a player using only plain awaits can strip it.
-    private static volatile Action<ulong, Action<object>, object?>? _registerCaptured;
+    private static volatile Action<ulong, Action<object>?, object?>? _registerCaptured;
 
     public static void Trim()
     {
@@ -208,12 +208,13 @@ public static partial class LuminTaskSource
 #endif
         CheckRegistration(control);
         if ((control & Capture) != 0)
-            _registerCaptured!(handle, continuation ?? (static value => ((Action)value)()), state);
+            _registerCaptured!(handle, continuation, state);
         else if ((control & StatusMask) != 0) Invoke(continuation, state);
     }
 
-    private static void RegisterCaptured(ulong handle, Action<object> continuation, object? state)
+    private static void RegisterCaptured(ulong handle, Action<object>? continuation, object? state)
     {
+        continuation ??= static value => ((Action)value)();
         var context = ExecutionContext.Capture();
         StateTuple<(ExecutionContext, Action<object>, object?)>? wrapper = null;
         if (context != null)
